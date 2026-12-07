@@ -1,6 +1,0 @@
-How to Run the Tests
-
-1. Place test/mocks/* and test/test_sailing_engine.cpp and test_sensor_manager.cpp into your project folder alongside src/.
-2. Add the [env:native] block to platformio.ini.
-3. Run the suite from the PlatformIO terminal:
-bash pio test -e native
