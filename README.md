@@ -160,7 +160,8 @@ Sailingio connects five cooperating layers—from underwater and masthead sensor
 ```
 
 ### How Everything Connects Together
-1. **Sensors $ightarrow$ ESP32-C6:** The ESP32-C6 fuses IMU motion (100 Hz), dual magnetic wind encoders (HW + SW I2C), paddlewheel Hall pulses (interrupt), and S.Port GPS packets into a thread-safe `BoatState` struct.
+1. **Sensors $
+$\rightarrow$ ESP32-C6:** The ESP32-C6 fuses IMU motion (100 Hz), dual magnetic wind encoders (HW + SW I2C), paddlewheel Hall pulses (interrupt), and S.Port GPS packets into a thread-safe `BoatState` struct.
 2. **Transmitter $\leftrightarrow$ Receiver $\leftrightarrow$ ESP32-C6:** Your FrSky receiver feeds 16 S.Bus channels into UART0 (`GPIO 2`) for manual sticks and mode/waypoint switches (`CH5–CH8`). Simultaneously, UART1 (`GPIO 16/17`) sniffs S.Port GPS frames and broadcasts 12 live sailing telemetry parameters (ID `0x1B`) back to your OpenTX/EdgeTX radio display and SD logs. Physical transmitter inputs always override smartphone web commands for instant safety recovery.
 3. **ESP32-C6 $\leftrightarrow$ Mobile Phone / Browser:** The ESP32-C6 hosts a Wi-Fi Access Point (`RCSailboat_Telemetry` at `192.168.4.1`) or joins a shared lakeside hotspot, serving the compressed single-file HTML5 app directly from flash memory and streaming JSON telemetry at 2–4 Hz.
 4. **Mobile Phone $\leftrightarrow$ Fleet Server (Optional):** When participating in a group sail, sail school, or regatta, the skipper's browser bridges local boat telemetry over HTTPS/WSS to the central Fleet Hub and connects to LiveKit for VHF voice communication.
@@ -304,7 +305,8 @@ pio device monitor -b 115200
 
 ### 2. Generating 3D-Printable Sensor STLs (FreeCAD)
 1. Open FreeCAD and create a new empty document (`Ctrl+N`).
-2. Open **Macro $ightarrow$ Macros...**, load any of the three macros in `hardware/cad/` (`SmoothFlushPaddlewheel.py`, `StackedWindSensor_Complete.py`, or `RC_Sailboat_Hub_Enclosure.py`), and click **Execute**.
+2. Open **Macro $
+ightarrow$ Macros...**, load any of the three macros in `hardware/cad/` (`SmoothFlushPaddlewheel.py`, `StackedWindSensor_Complete.py`, or `RC_Sailboat_Hub_Enclosure.py`), and click **Execute**.
 3. Export each generated part to `.stl` and slice in **ASA or PETG** (`0.12–0.16 mm` layer height; avoid PLA due to hull/masthead sun heat).
 
 ### 3. Standalone Browser Simulator (Zero Hardware Needed)
@@ -339,4 +341,4 @@ Contributions from RC sailors, embedded developers, CAD designers, and web engin
 
 ## 📄 License
 
-This project is open-source software licensed under the **MIT License** — see the `LICENSE` file for full details.
+This project is open-source software licensed under the **Apache 2** — see the `LICENSE` file for full details.
