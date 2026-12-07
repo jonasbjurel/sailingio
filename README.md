@@ -6,7 +6,9 @@
 [![Web UI](https://img.shields.io/badge/Web%20GUI-Zero--Dependency%20PWA-00a8e8?logo=html5)](#mobile--desktop-user-interface-5-views)
 [![Backend](https://img.shields.io/badge/Fleet%20Hub-Node.js%20%7C%20PostgreSQL%20%7C%20LiveKit-2496ed?logo=docker)](#multi-user-fleet-regatta--voice-server)
 [![Tests](https://img.shields.io/badge/Native%20Unit%20Tests-19%20Passing%20(Unity)-brightgreen)](#1-firmware-build--native-unit-tests-platformio)
-[![License](https://shields.io)](https://opensource.org)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+
+
 
 **Sailingio** is an open-source marine instrumentation suite, self-learning autonomous autopilot, and multi-user regatta platform built for radio-controlled (RC) racing yachts—including one-design classes such as the **DragonForce 65 (DF65)**, **DragonFlite 95 (DF95)**, **IOM (International One Metre)**, and custom 650–1000 mm hulls.
 
