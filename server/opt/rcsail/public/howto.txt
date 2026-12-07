@@ -1,0 +1,4 @@
+• 1. Generate the header: Run python pack_assets.py in your web source folder to create WebAssets.h containing index_html_gz and index_html_gz_len.
+• 2. Place WebAssets.h: Copy the newly generated WebAssets.h into the same directory as WebGuiServer.cpp (or your project's include/ folder).
+• 3. Verify handleRoot(): Ensure WebGuiServer.cpp sends the Content-Encoding: gzip header and uses server.send_P(200, "text/html", (const char*)index_html_gz, index_html_gz_len);.
+• 4. Hard-refresh your browser: After flashing the ESP32, press Ctrl + Shift + R (or Cmd + Shift + R on Mac) when visiting 192.168.4.1 so your browser clears any older uncompressed version of the page.

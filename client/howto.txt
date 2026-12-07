@@ -1,0 +1,11 @@
+
+Usage Commands
+
+• Build & Flash ESP32-C6 Firmware: pio run -e esp32c6 -t upload
+• Open Serial Monitor (USB CDC): pio device monitor -e esp32c6
+• Run All 19 Native PC Unit Tests: pio test -e native
+
+Notes on Setup
+
+• USB CDC Serial (ARDUINO_USB_CDC_ON_BOOT=1): Ensures Serial.print() routes cleanly over the native USB-C port on the Waveshare ESP32-C6-Zero.
+• Clean Native Isolation (build_src_filter): Compiles NvsManager.cpp, SensorManager.cpp, RcIoManager.cpp, and SailingEngine.cpp against test/mocks/ on your PC while excluding main.cpp and src/web/* (which depend on hardware Wi-Fi/WebServer sockets).

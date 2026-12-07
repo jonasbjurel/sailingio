@@ -1,0 +1,31 @@
+import 'dotenv/config';
+import http from 'http';
+import express from 'express';
+import cors from 'cors';
+import authRoutes from './routes/auth.js';
+import groupRoutes from './routes/groups.js';
+import eventRoutes from './routes/events.js';
+import voiceRoutes from './routes/voice.js';
+import { attachFleetWebSocketHub } from './wsHub.js';
+
+const app = express();
+app.use(cors({ origin: process.env.CORS_ALLOWED_ORIGINS || '*' }));
+app.use(express.json());
+
+// Health check for the client's "Test Connection" button
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok', ts: Date.now() });
+});
+
+app.use('/api/auth', authRoutes);
+app.use('/api/groups', groupRoutes);
+app.use('/api/groups', eventRoutes);
+app.use('/api/groups', voiceRoutes);
+
+const server = http.createServer(app);
+attachFleetWebSocketHub(server);
+
+const PORT = Number(process.env.PORT || 3000);
+server.listen(PORT, () => {
+  console.log(`RC Sailboat Fleet Server (REST + WS + Sim Weather) listening on port ${PORT}`);
+});

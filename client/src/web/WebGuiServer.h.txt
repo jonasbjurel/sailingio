@@ -1,0 +1,8 @@
+#pragma once
+#include <Arduino.h>
+
+class WebGuiServer {
+public:
+    static void begin();
+    static void handleClient();
+};

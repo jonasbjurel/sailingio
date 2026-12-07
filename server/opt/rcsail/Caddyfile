@@ -1,0 +1,36 @@
+{$DOMAIN} {
+	encode gzip
+
+	# CORS handling for cross-origin requests from ESP32-C6 (boat1.local) or file://
+	@cors_preflight method OPTIONS
+	handle @cors_preflight {
+		header Access-Control-Allow-Origin "*"
+		header Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+		header Access-Control-Allow-Headers "Authorization, Content-Type"
+		header Access-Control-Max-Age "86400"
+		respond "" 204
+	}
+
+	# REST API & Health Check
+	handle /api/* {
+		header Access-Control-Allow-Origin "*"
+		reverse_proxy api:3000
+	}
+
+	# Real-Time Fleet Telemetry & Simulation Weather WebSocket
+	handle /ws {
+		reverse_proxy api:3000
+	}
+
+	# LiveKit WebRTC Signaling (strips /rtc prefix when forwarding to LiveKit)
+	handle_path /rtc/* {
+		header Access-Control-Allow-Origin "*"
+		reverse_proxy livekit:7880
+	}
+
+	# Optional: Serve index.html as a hosted PWA for microphone/VHF support
+	handle {
+		root * /srv/public
+		file_server
+	}
+}
