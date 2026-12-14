@@ -6,7 +6,7 @@ rtc:
   node_ip: 192.168.0.97
 
 keys:
-  devkey_rcsail_lan: ChangeMe_LiveKitSecretKey_AtLeast32Chars!
+  API6c1d457f58cc: 34389e1d6f003f51be670b14ddfd2897605b4cda3c58f2d6
 
 room:
   auto_create: true

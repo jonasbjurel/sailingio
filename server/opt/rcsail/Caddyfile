@@ -17,7 +17,7 @@
         header Access-Control-Allow-Origin "{http.request.header.Origin}"
         header Access-Control-Allow-Credentials "true"
 
-        handle /rtc* {
+        handle_path /rtc* {
                 reverse_proxy livekit:7880
         }
 

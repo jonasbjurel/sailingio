@@ -253,7 +253,7 @@ ENVEOF
         header Access-Control-Allow-Origin "{http.request.header.Origin}"
         header Access-Control-Allow-Credentials "true"
 
-        handle /rtc* {
+        handle_path /rtc* {
                 reverse_proxy livekit:7880
         }
 
@@ -275,7 +275,7 @@ ENVEOF
 CADDYEOF
 
   if [[ -f "${COMPOSE_DIR}/livekit.yaml" ]]; then
-    sed -i -E "s|^  API[A-Za-z0-9]+:.*|  ${lk_key}: ${lk_secret}|" "${COMPOSE_DIR}/livekit.yaml" || true
+    python3 -c "import re, sys; p=sys.argv[1]; k=sys.argv[2]; sec=sys.argv[3]; ip=sys.argv[4]; s=open(p).read(); s=re.sub(r'(?m)^keys:\s*\n\s*[A-Za-z0-9_-]+:.*$', f'keys:\n  {k}: {sec}', s); s=re.sub(r'(?m)^  node_ip:.*$', f'  node_ip: {ip}', s) if ip else s; open(p,'w').write(s)" "${COMPOSE_DIR}/livekit.yaml" "${lk_key}" "${lk_secret}" "${host_ip:-}" || true
   fi
   green "Configuration saved to ${COMPOSE_DIR}/.env and ${COMPOSE_DIR}/Caddyfile"
 }

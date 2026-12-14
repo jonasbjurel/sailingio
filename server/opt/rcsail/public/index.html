@@ -878,7 +878,6 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
           <option value="">-- Select or Browse Events --</option>
         </select>
         <button id="fh-btn-req-join" class="fh-btn sec" style="display:none;" onclick="FleetHub.requestJoin()">Request Join</button>
-        <button class="fh-btn sec" onclick="FleetHub.refreshAll()">Refresh</button>
       </div>
       <div id="fh-manage-meta" class="fh-muted" style="margin-top:4px;">Select an event above to edit, request join, or send invites.</div>
 
@@ -900,8 +899,6 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
       <div id="fh-active-meta" class="fh-muted" style="margin-top:6px;">Select an approved event to stream telemetry &amp; voice.</div>
       <div id="fh-active-desc" class="fh-muted" style="margin-top:4px;color:#D8E6F5;"></div>
       <div class="fh-row">
-        <button id="fh-btn-sync" class="fh-btn" onclick="FleetHub.toggleSync()">Start Telemetry Sync</button>
-        <button id="fh-btn-voice" class="fh-btn sec" onclick="FleetHub.toggleVoice()">Connect Voice</button>
         <button class="fh-btn sec" type="button" onclick="FleetHub.openSoundCheck()">Sound Check</button>
       </div>
       <div class="fh-row">
@@ -911,6 +908,7 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
           onpointercancel="FleetHub.onPttUp(event)">HOLD TO TALK (VHF)</button>
       </div>
       <div id="fh-voice-peers" class="fh-muted" style="margin-top:6px;">Voice idle.</div>
+      <div id="fh-voice-msg" class="fh-err"></div>
     </div>
   </div>
   <!-- MATCH-RACE CUP BRACKET CARD -->
@@ -1252,6 +1250,27 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
       <div id="fh-cp-msg" class="fh-err"></div>
       <div class="fh-row" style="margin-top:12px;">
         <button class="fh-btn" style="width:100%;padding:11px;" onclick="FleetHub.submitChangePassword()">Save New Password</button>
+      </div>
+    </div>
+  </div>
+  <!-- EVENT TELEMETRY & VOICE CONSENT MODAL -->
+  <div id="fh-consent-modal" class="fh-modal-backdrop" onclick="if(event.target===this)FleetHub.declineEventConsent()">
+    <div class="fh-modal" style="max-width:460px;">
+      <div class="fh-modal-hdr">
+        <strong style="font-size:15px;color:var(--cyan);">EVENT TELEMETRY &amp; VHF CONSENT</strong>
+        <button class="fh-btn danger" style="padding:4px 10px;" type="button" onclick="FleetHub.declineEventConsent()">Cancel</button>
+      </div>
+      <div id="fh-consent-title" style="font-weight:800;font-size:14px;color:#FFFFFF;margin-bottom:6px;"></div>
+      <div class="fh-muted">Entering this active event will automatically stream your boat's telemetry and connect VHF audio according to the event rules:</div>
+      <div class="fh-box-panel" style="margin-top:10px;">
+        <div style="font-size:11px;font-weight:700;color:var(--cyan);text-transform:uppercase;">Shared Telemetry Data</div>
+        <div id="fh-consent-telem" style="font-size:12px;color:#E2E8F0;margin-top:4px;line-height:1.5;"></div>
+        <div style="font-size:11px;font-weight:700;color:var(--cyan);text-transform:uppercase;margin-top:10px;">VHF Voice Service</div>
+        <div id="fh-consent-voice" style="font-size:12px;color:#E2E8F0;margin-top:4px;"></div>
+      </div>
+      <div class="fh-row" style="margin-top:14px;">
+        <button class="fh-btn sec" style="flex:1;" type="button" onclick="FleetHub.declineEventConsent()">Decline</button>
+        <button class="fh-btn" style="flex:2;padding:11px;" type="button" onclick="FleetHub.acceptEventConsent()">Approve &amp; Enter Event</button>
       </div>
     </div>
   </div>
@@ -5097,6 +5116,7 @@ const FleetHub = (() => {
     try {
       const raw = safeStorage.get(LS_KEY);
       if (raw) Object.assign(cfg, JSON.parse(raw));
+      cfg.activeGroupId = '';
     } catch (_) {}
     if (!cfg.hubUrl && window.location.protocol.startsWith('http') && window.location.hostname !== '192.168.4.1') { cfg.hubUrl = window.location.origin; }
     const urlEl = document.getElementById('fh-hub-url');
@@ -5134,6 +5154,13 @@ const FleetHub = (() => {
 
   function setMsg(txt, isErr = true) {
     const el = document.getElementById('fh-auth-msg');
+    if (!el) return;
+    el.style.color = isErr ? '#FF6B63' : '#34C759';
+    el.textContent = txt || '';
+  }
+
+  function setVoiceMsg(txt, isErr = true) {
+    const el = document.getElementById('fh-voice-msg');
     if (!el) return;
     el.style.color = isErr ? '#FF6B63' : '#34C759';
     el.textContent = txt || '';
@@ -5651,42 +5678,71 @@ const FleetHub = (() => {
     } catch (e) { setMsg(e.message); }
   }
 
-  async function refreshAll() {
+  let lastDiscoverSig = '';
+  let lastActiveSig = '';
+  let lastPendingSig = '';
+  let refreshInFlight = false;
+  let autoRefreshTimer = null;
+
+  async function refreshAll(isBackground = false) {
+    if (!cfg.hubUrl || !cfg.token || refreshInFlight) return;
+    const dSel = document.getElementById('fh-discover-select');
+    const aSel = document.getElementById('fh-active-select');
+    if (isBackground && (document.activeElement === dSel || document.activeElement === aSel)) {
+      return;
+    }
+    refreshInFlight = true;
     try {
       const ov = await api('/api/groups/overview');
       activeGroupsCache = ov.activeGroups || [];
       renderActiveGroupMeta();
 
-      const dSel = document.getElementById('fh-discover-select');
-      const prevManageId = dSel.value;
-      dSel.innerHTML = '<option value="">-- Select or Browse Events --</option>';
-      activeGroupsCache.forEach(g => {
-        const opt = document.createElement('option');
-        opt.value = g.id;
-        opt.dataset.role = g.my_role;
-        opt.textContent = g.name + ' [' + g.group_type + '] (' + g.my_role.toUpperCase() + ')';
-        if (g.id === prevManageId) opt.selected = true;
-        dSel.appendChild(opt);
-      });
-      (ov.discoverGroups || []).forEach(g => {
-        const opt = document.createElement('option');
-        opt.value = g.id;
-        opt.dataset.role = 'none';
-        opt.textContent = g.name + ' [' + g.group_type + '] (Owner: ' + g.owner_alias + ')';
-        if (g.id === prevManageId) opt.selected = true;
-        dSel.appendChild(opt);
-      });
-      onManageEventChange();
+      if (dSel) {
+        const prevManageId = dSel.value;
+        const discoverItems = [
+          ...activeGroupsCache.map(g => ({
+            id: g.id, role: g.my_role,
+            label: g.name + ' [' + g.group_type + '] (' + g.my_role.toUpperCase() + ')'
+          })),
+          ...(ov.discoverGroups || []).map(g => ({
+            id: g.id, role: 'none',
+            label: g.name + ' [' + g.group_type + '] (Owner: ' + g.owner_alias + ')'
+          }))
+        ];
+        const nextDiscoverSig = JSON.stringify(discoverItems);
+        if (nextDiscoverSig !== lastDiscoverSig) {
+          lastDiscoverSig = nextDiscoverSig;
+          dSel.innerHTML = '<option value="">-- Select or Browse Events --</option>';
+          discoverItems.forEach(item => {
+            const opt = document.createElement('option');
+            opt.value = item.id;
+            opt.dataset.role = item.role;
+            opt.textContent = item.label;
+            if (item.id === prevManageId) opt.selected = true;
+            dSel.appendChild(opt);
+          });
+          onManageEventChange();
+        }
+      }
 
-      const aSel = document.getElementById('fh-active-select');
-      aSel.innerHTML = '<option value="">-- Select Approved Event --</option>';
-      activeGroupsCache.forEach(g => {
-        const opt = document.createElement('option');
-        opt.value = g.id;
-        opt.textContent = g.name + ' [' + g.group_type + '] (' + g.my_role.toUpperCase() + ')';
-        if (g.id === cfg.activeGroupId) opt.selected = true;
-        aSel.appendChild(opt);
-      });
+      if (aSel) {
+        const activeItems = activeGroupsCache.map(g => ({
+          id: g.id,
+          label: g.name + ' [' + g.group_type + '] (' + g.my_role.toUpperCase() + ')'
+        }));
+        const nextActiveSig = JSON.stringify(activeItems);
+        if (nextActiveSig !== lastActiveSig) {
+          lastActiveSig = nextActiveSig;
+          aSel.innerHTML = '<option value="">-- Select Approved Event --</option>';
+          activeItems.forEach(item => {
+            const opt = document.createElement('option');
+            opt.value = item.id;
+            opt.textContent = item.label;
+            if (item.id === cfg.activeGroupId) opt.selected = true;
+            aSel.appendChild(opt);
+          });
+        }
+      }
 
       const pendingItems = [];
       (ov.incomingInvites || []).forEach(inv => {
@@ -5711,9 +5767,28 @@ const FleetHub = (() => {
         });
       });
 
-      renderPending(pendingItems);
-    } catch (e) { setMsg(e.message); }
+      const nextPendingSig = JSON.stringify(pendingItems);
+      if (nextPendingSig !== lastPendingSig) {
+        lastPendingSig = nextPendingSig;
+        renderPending(pendingItems);
+      }
+    } catch (e) {
+      if (!isBackground) setMsg(e.message);
+    } finally {
+      refreshInFlight = false;
+    }
   }
+
+  function startAutoRefresh() {
+    if (autoRefreshTimer) return;
+    autoRefreshTimer = setInterval(() => {
+      const fleetVisible = document.getElementById('view-fleet')?.classList.contains('active');
+      if (fleetVisible && document.visibilityState === 'visible' && cfg.token) {
+        refreshAll(true);
+      }
+    }, 3000);
+  }
+  startAutoRefresh();
 
   function showMiniVenueMap(lat, lon, label) {
     const box = document.getElementById('fhm-mini-map');
@@ -6433,28 +6508,103 @@ const FleetHub = (() => {
     }).join('');
   }
 
-  function selectActiveGroup(groupId) {
+  let pendingConsentGroupId = '';
+  let lastAcceptedConsentGroupId = '';
+
+  function formatSharedTelemetryList(st) {
+    const t = st || {};
+    const labels = ['Position (GPS)', 'Course (COG)'];
+    if (t.hdg) labels.push('Heading');
+    if (t.sog) labels.push('Speed Over Ground (SOG)');
+    if (t.stw) labels.push('Speed Through Water (STW)');
+    if (t.tws) labels.push('True Wind Speed');
+    if (t.aws) labels.push('Apparent Wind Speed');
+    if (t.twd) labels.push('True Wind Direction');
+    if (t.awa) labels.push('Apparent Wind Angle');
+    if (t.heel) labels.push('Heel');
+    if (t.sheet) labels.push('Sheet Trim');
+    if (t.rudder) labels.push('Rudder Position');
+    return labels.join(', ');
+  }
+
+  function formatVoiceModeLabel(audioMode) {
+    if (audioMode === 'ptt_only') return 'VHF Push-To-Talk (PTT Only) — auto-connects & listens; hold PTT to transmit';
+    if (audioMode === 'open_duplex') return 'Open Duplex — full two-way fleet audio active';
+    if (audioMode === 'instructor_broadcast') return 'Instructor / Race Officer Broadcast';
+    return 'Disabled (No VHF voice for this event)';
+  }
+
+  function activateConsentedGroup(groupId) {
     const selG = activeGroupsCache.find(x => x.id === groupId);
     if (selG && selG.group_type === 'match_race' && window.PRESTART_AI) {
       window.PRESTART_AI.mrEnteredPrestart = false;
       window.PRESTART_AI.ocs = false;
     }
     cfg.activeGroupId = groupId;
+    lastAcceptedConsentGroupId = groupId;
     saveCfg();
     peers = {};
     renderRoster();
     renderActiveGroupMeta();
-    const g = activeGroupsCache.find(x => x.id === groupId);
-    if (g) {
+    if (selG) {
       window.REGATTA_STATE.spawnedForGroup = '';
       window.REGATTA_STATE.groupId = '';
-      applyGroupConfig(g);
+      applyGroupConfig(selG);
     }
     updateRaceClock();
-    if (ws && ws.readyState === WebSocket.OPEN) {
+    if (!groupId) {
+      stopSync();
+      disconnectVoice();
+      return;
+    }
+    if (!syncActive) {
+      startSync();
+    } else if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'JOIN_GROUP', groupId: cfg.activeGroupId, boatId: cfg.activeBoatId || null }));
     }
-    if (lkRoom) { disconnectVoice(); connectVoice(); }
+    if (selG && selG.audio_mode && selG.audio_mode !== 'off') {
+      if (lkRoom) disconnectVoice();
+      connectVoice();
+    } else {
+      disconnectVoice();
+    }
+  }
+
+  function selectActiveGroup(groupId) {
+    if (!groupId) {
+      pendingConsentGroupId = '';
+      lastAcceptedConsentGroupId = '';
+      activateConsentedGroup('');
+      return;
+    }
+    const g = activeGroupsCache.find(x => x.id === groupId);
+    if (!g) {
+      activateConsentedGroup(groupId);
+      return;
+    }
+    pendingConsentGroupId = groupId;
+    const titleEl = document.getElementById('fh-consent-title');
+    const telemEl = document.getElementById('fh-consent-telem');
+    const voiceEl = document.getElementById('fh-consent-voice');
+    if (titleEl) titleEl.textContent = g.name + ' [' + g.group_type + ']';
+    if (telemEl) telemEl.textContent = formatSharedTelemetryList(g.shared_telemetry);
+    if (voiceEl) voiceEl.textContent = formatVoiceModeLabel(g.audio_mode);
+    document.getElementById('fh-consent-modal').classList.add('open');
+  }
+
+  function acceptEventConsent() {
+    document.getElementById('fh-consent-modal').classList.remove('open');
+    const gid = pendingConsentGroupId;
+    pendingConsentGroupId = '';
+    if (gid) activateConsentedGroup(gid);
+  }
+
+  function declineEventConsent() {
+    document.getElementById('fh-consent-modal').classList.remove('open');
+    pendingConsentGroupId = '';
+    const aSel = document.getElementById('fh-active-select');
+    if (aSel) aSel.value = cfg.activeGroupId || '';
+    setVoiceMsg('Event entry cancelled — telemetry and VHF voice were not started.');
   }
 
   let lastSeriesLoadMs = 0;
@@ -6623,6 +6773,7 @@ const FleetHub = (() => {
         const msg = JSON.parse(ev.data);
         if (msg.type === 'GROUP_JOINED' || msg.type === 'GROUP_CONFIG_SYNC') {
           applyGroupConfig(msg.group);
+          if (msg.type === 'GROUP_JOINED') pushLocalTelemetry();
           if (msg.group && msg.group.mode === 'sim') { spawnBoatInPrestartZone(msg.group.id, true); }
         } else if (msg.type === 'WEATHER_TICK') {
           if (window.DEMO_SIM) {
@@ -6989,8 +7140,9 @@ const FleetHub = (() => {
   async function toggleVoice() { lkRoom ? disconnectVoice() : connectVoice(); }
 
   async function connectVoice() {
+    setVoiceMsg('');
     try {
-      if (!cfg.activeGroupId || !cfg.token) return setMsg('Log in and select an approved event first.');
+      if (!cfg.activeGroupId || !cfg.token) return setVoiceMsg('Log in and select an approved event first.');
       setStatus('rtc', 'warn', 'Voice: Loading...');
       const LK = await ensureLiveKitSdk();
       const tokRes = await api('/api/groups/' + cfg.activeGroupId + '/voice-token', { method: 'POST' });
@@ -7013,10 +7165,11 @@ const FleetHub = (() => {
       const wpPtt = document.getElementById('wpPttBtn');
       if (wpPtt) { wpPtt.style.display = 'inline-block'; wpPtt.disabled = false; }
       document.getElementById('fh-voice-peers').textContent = 'Voice connected (' + tokRes.audioMode + '). Hold button to talk.';
-    } catch (e) { setStatus('rtc', 'err', 'Voice: Error'); setMsg(e.message); }
+    } catch (e) { setStatus('rtc', 'err', 'Voice: Error'); setVoiceMsg(e.message); }
   }
 
   async function disconnectVoice() {
+    setVoiceMsg('');
     await stopBoostedVhfTrack();
     if (lkRoom) { try { await lkRoom.disconnect(); } catch (_) {} lkRoom = null; }
     setStatus('rtc', '', 'Voice: Off');
@@ -7101,7 +7254,7 @@ const FleetHub = (() => {
       }
       const vp = document.getElementById('fh-voice-peers');
       if (vp) vp.textContent = on ? ('Transmitting VHF audio (' + preferredMicGain.toFixed(1) + 'x)...') : 'Voice ready. Hold button to talk.';
-    } catch (e) { setMsg('Mic error: ' + e.message); }
+    } catch (e) { setVoiceMsg('Mic error: ' + e.message); }
   }
 
   function esc(s) {
@@ -7115,7 +7268,7 @@ const FleetHub = (() => {
     saveHubUrl, setAuthTab, lookupHometown, register, activate, login, logout, deleteAccount, saveProfile, openForgotModal, closeForgotModal, submitForgotPassword, closeResetModal, submitResetPassword, openChangePassModal, closeChangePassModal, submitChangePassword,
     selectBoat, saveCurrentBoat, deleteCurrentBoat, addBoat, refreshAll,
     onManageEventChange, openCreateModal, closeCreateModal, openParticipantsModal, closeParticipantsModal, deleteEditingEvent, onModalTypeChange, onModalModeChange, lookupModalPlace, submitCreateModal,
-    requestJoin, sendInvite, respondInvite, selectActiveGroup,
+    requestJoin, sendInvite, respondInvite, selectActiveGroup, acceptEventConsent, declineEventConsent,
     openSoundCheck, closeSoundCheck, testSpeakerChime, onSoundCheckMicChange, onSoundCheckGainChange, recordAndPlayEcho, toggleSync, toggleVoice, setMic, onPttDown, onPttUp, getPeerBoats, getActiveBoatColor, onBoatColorInput, getCourseGeometry, computePrestartAutoHeading, computeRegattaRaceAutoHeading, evaluateRrsGiveWayAllModes, loadFleetSeriesScoreboard, recordCurrentHeatResult, generateMatchRaceCup, activateMatchRaceHeat, advanceMatchRaceWinner, toggleRaceAudio, updateRaceClock
   };
 })();

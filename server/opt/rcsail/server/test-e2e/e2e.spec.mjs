@@ -155,8 +155,9 @@ async function cleanup() {
       for (const cli of [alpha, bravo]) {
         await cli.page.click('#tab-fleet');
         await cli.page.selectOption('#fh-active-select', fleetEventId);
+        await cli.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
+        await cli.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
         await cli.page.waitForTimeout(300);
-        await cli.page.click('#fh-btn-sync');
       }
       await alpha.page.waitForTimeout(2800);
 
@@ -233,6 +234,8 @@ async function cleanup() {
         await cli.page.click('#tab-fleet');
         await cli.page.waitForFunction((id) => !!document.querySelector(`#fh-active-select option[value="${id}"]`), mrId);
         await cli.page.selectOption('#fh-active-select', mrId);
+        await cli.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
+        await cli.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
         await cli.page.waitForTimeout(600);
       }
 
@@ -335,8 +338,12 @@ async function cleanup() {
       await refCtx.close();
     });
 
-    await test('7. Registered Skipper Invite E-Mail (Local Time + GMT)', async () => {
+    await test('7. Registered Skipper Invite E-Mail (Local Time + GMT) & 3s Auto-Refresh in Card 4', async () => {
       const mailEvId = psql(`SELECT id FROM sailing_groups WHERE name = 'E2E_MailSuite_${RUN_ID}' LIMIT 1;`);
+
+      // Place Bravo on Fleet tab BEFORE Alpha invites, with zero subsequent reloads
+      await bravo.page.click('#tab-fleet');
+
       await alpha.page.selectOption('#fh-discover-select', mailEvId);
       await alpha.page.fill('#fh-invite-user', bravo.email);
       await alpha.page.click('#fh-invite-row button');
@@ -347,6 +354,13 @@ async function cleanup() {
 
       const mailLog = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /app/dev-mails.log', { encoding: 'utf8' });
       assert(mailLog.includes(`Invite to <${bravo.email}>`) && mailLog.includes('GMT)'), 'Registered invite logged with local time + (GMT)');
+
+      // Verify Bravo automatically receives the pending invite in Card 4 within 4 seconds without reload/refresh click
+      await bravo.page.waitForFunction(
+        (evName) => document.querySelector('#fh-pending-body')?.innerText.includes(evName),
+        `E2E_MailSuite_${RUN_ID}`,
+        { timeout: 4500 }
+      );
     });
 
     await test('8. Join Request E-Mail Notification to Event Owner (with Start Time)', async () => {
@@ -510,6 +524,63 @@ async function cleanup() {
       await page.click('#fh-panel-login button:has-text("Login")');
       await page.waitForSelector('#fh-auth-logged-in', { state: 'visible', timeout: 5000 });
       await ctx.close();
+    });
+
+    await test('12. LiveKit VHF Voice Token & Caddy /rtc Signal Validation', async () => {
+      const mailEvId = psql(`SELECT id FROM sailing_groups WHERE name = 'E2E_MailSuite_${RUN_ID}' LIMIT 1;`);
+      assert(mailEvId, 'Event ID found for LiveKit voice test');
+
+      const res = await alpha.page.evaluate(async ({ gid, tok }) => {
+        const tr = await fetch(`/api/groups/${gid}/voice-token`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }
+        });
+        const tData = await tr.json();
+        if (!tr.ok) return { ok: false, step: 'token', status: tr.status, error: tData.error };
+
+        // Validate LiveKit API key & Caddy handle_path /rtc* routing via /rtc/validate
+        const httpBase = String(tData.url || '').replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:');
+        const vr = await fetch(`${httpBase}/rtc/validate?access_token=${encodeURIComponent(tData.token)}`);
+        const vTxt = await vr.text();
+        return { ok: vr.ok, step: 'validate', status: vr.status, audioMode: tData.audioMode, body: vTxt };
+      }, { gid: mailEvId, tok: alpha.token });
+
+      assert(res.ok, `LiveKit voice check failed at ${res.step} (HTTP ${res.status}): ${res.error || res.body}`);
+    });
+
+    await test('13. Implicit Telemetry & VHF Consent (Decline Blocks Sync/Voice, Approve Auto-Connects)', async () => {
+      const mailEvId = psql(`SELECT id FROM sailing_groups WHERE name = 'E2E_MailSuite_${RUN_ID}' LIMIT 1;`);
+      assert(mailEvId, 'Event ID found for consent test');
+
+      // Reset Alpha to clean state on Fleet tab
+      await alpha.page.reload({ waitUntil: 'networkidle' });
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.waitForFunction((id) => !!document.querySelector(`#fh-active-select option[value="${id}"]`), mailEvId);
+
+      // 1) Select active event -> Consent modal appears with shared telemetry & voice mode details
+      await alpha.page.selectOption('#fh-active-select', mailEvId);
+      await alpha.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
+      const telemText = await alpha.page.locator('#fh-consent-telem').innerText();
+      const voiceText = await alpha.page.locator('#fh-consent-voice').innerText();
+      assert(telemText.includes('Position (GPS)') && telemText.includes('Course (COG)'), `Unexpected telemetry summary: "${telemText}"`);
+      assert(voiceText.includes('Push-To-Talk'), `Unexpected voice summary: "${voiceText}"`);
+
+      // 2) Decline -> Modal closes, dropdown resets, WS & Voice remain Offline/Off
+      await alpha.page.click('#fh-consent-modal button:has-text("Decline")');
+      await alpha.page.waitForTimeout(300);
+      const selAfterDecline = await alpha.page.locator('#fh-active-select').inputValue();
+      const wsAfterDecline = await alpha.page.locator('#fh-ws-txt').innerText();
+      const rtcAfterDecline = await alpha.page.locator('#fh-rtc-txt').innerText();
+      assert(selAfterDecline === '', `Expected empty active event after decline, got "${selAfterDecline}"`);
+      assert(wsAfterDecline === 'WS: Offline' && rtcAfterDecline === 'Voice: Off', `Expected WS & Voice off after decline, got ${wsAfterDecline} / ${rtcAfterDecline}`);
+
+      // 3) Approve -> Implicitly starts WS telemetry sync & LiveKit VHF voice
+      await alpha.page.selectOption('#fh-active-select', mailEvId);
+      await alpha.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
+      await alpha.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
+      await alpha.page.waitForFunction(() => document.querySelector('#fh-ws-txt')?.innerText === 'WS: Live', null, { timeout: 5000 });
+      await alpha.page.waitForFunction(() => document.querySelector('#fh-rtc-txt')?.innerText === 'Voice: Ready', null, { timeout: 6000 });
+      assert(!(await alpha.page.locator('#fh-btn-ptt').isDisabled()), 'PTT button enabled automatically upon consent approval');
     });
   } finally {
     await browser.close();
