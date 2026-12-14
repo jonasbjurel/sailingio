@@ -1,0 +1,12 @@
+.env
+node_modules/
+dist/
+build/
+caddy_data/
+caddy_config/
+pgdata/
+postgres_data/
+*.bak*
+*.log
+*.sql
+*.tar.gz

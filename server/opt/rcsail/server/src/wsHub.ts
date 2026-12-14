@@ -33,6 +33,8 @@ interface TelemetryPerms {
 interface GroupConfigCache {
   id: string;
   mode: 'real' | 'sim';
+  start_time: string;
+  duration_mins: number;
   shared_telemetry: TelemetryPerms;
   waypoints: Array<{ lat: number; lon: number }>;
   sim_weather: {
@@ -69,13 +71,15 @@ async function getGroupConfig(groupId: string, forceRefresh = false): Promise<Gr
     return cached;
   }
   const rows = await query(
-    'SELECT id, mode, shared_telemetry, waypoints, sim_weather FROM sailing_groups WHERE id = $1',
+    'SELECT id, mode, start_time, duration_mins, shared_telemetry, waypoints, sim_weather FROM sailing_groups WHERE id = $1',
     [groupId]
   );
   if (rows.length === 0) return null;
   const cfg: GroupConfigCache = {
     id: rows[0].id,
     mode: rows[0].mode,
+    start_time: rows[0].start_time,
+    duration_mins: Number(rows[0].duration_mins || 60),
     shared_telemetry: rows[0].shared_telemetry || {},
     waypoints: Array.isArray(rows[0].waypoints) ? rows[0].waypoints : [],
     sim_weather: rows[0].sim_weather || {},
@@ -83,6 +87,17 @@ async function getGroupConfig(groupId: string, forceRefresh = false): Promise<Gr
   };
   groupConfigs.set(groupId, cfg);
   return cfg;
+}
+
+export function forceEndGroupSession(groupId: string, reason = 'Event was deleted by the owner.'): void {
+  broadcastToGroup(groupId, { type: 'EVENT_ENDED', groupId, reason });
+  groupConfigs.delete(groupId);
+  for (const m of clients.values()) {
+    if (m.activeGroupId === groupId) {
+      m.activeGroupId = null;
+      m.role = null;
+    }
+  }
 }
 
 function broadcastToGroup(groupId: string, payload: object, excludeWs?: WebSocket): void {
@@ -237,6 +252,15 @@ export function attachFleetWebSocketHub(server: http.Server): void {
             meta.hullColor = hullColor;
 
             let fullGroup = (await query('SELECT * FROM sailing_groups WHERE id = $1', [msg.groupId]))[0];
+            if (fullGroup) {
+              const endMs = new Date(fullGroup.start_time).getTime() + Number(fullGroup.duration_mins || 60) * 60000;
+              if (Date.now() >= endMs) {
+                meta.activeGroupId = null;
+                meta.role = null;
+                ws.send(JSON.stringify({ type: 'EVENT_ENDED', groupId: msg.groupId, reason: 'This event has already ended.' }));
+                return;
+              }
+            }
             if (
               fullGroup &&
               fullGroup.group_type === 'match_race' &&
@@ -265,6 +289,19 @@ export function attachFleetWebSocketHub(server: http.Server): void {
           else if (msg.type === 'TELEMETRY_UP' && meta.activeGroupId && msg.data) {
             const cfg = await getGroupConfig(meta.activeGroupId);
             if (!cfg) return;
+            const endMs = new Date(cfg.start_time).getTime() + cfg.duration_mins * 60000;
+            if (Date.now() >= endMs) {
+              ws.send(JSON.stringify({ type: 'EVENT_ENDED', groupId: meta.activeGroupId, reason: 'Event duration reached.' }));
+              meta.activeGroupId = null;
+              return;
+            }
+
+            if (typeof msg.data.hullColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(msg.data.hullColor)) {
+              meta.hullColor = msg.data.hullColor;
+            }
+            if (typeof msg.data.boatName === 'string' && msg.data.boatName.trim()) {
+              meta.boatName = msg.data.boatName.trim().slice(0, 40);
+            }
 
             meta.lastTelemetryAt = Date.now();
             const filteredData = sanitizeTelemetry(msg.data, cfg.shared_telemetry);
@@ -279,6 +316,15 @@ export function attachFleetWebSocketHub(server: http.Server): void {
                 boatId: meta.activeBoatId,
                 boatName: meta.boatName,
                 hullColor: meta.hullColor,
+              legIndex: Number(msg.data.legIndex ?? 0),
+              passedMarks: String(msg.data.passedMarks || ''),
+              distToNextM: Number(msg.data.distToNextM ?? 0),
+              vmgToNext: Number(msg.data.vmgToNext ?? 0),
+              etaNextSec: Number(msg.data.etaNextSec ?? 0),
+              ocsPenalty: Boolean(msg.data.ocsPenalty),
+              ocsCount: Number(msg.data.ocsCount ?? 0),
+              finished: Boolean(msg.data.finished),
+              finishTimeSec: Number(msg.data.finishTimeSec ?? 0),
                 ts: Date.now(),
                 data: filteredData,
               },
@@ -354,7 +400,19 @@ export function attachFleetWebSocketHub(server: http.Server): void {
 
     for (const groupId of activeSimGroups) {
       const cfg = await getGroupConfig(groupId);
-      if (!cfg || cfg.mode !== 'sim') continue;
+      if (!cfg) continue;
+      const endMs = new Date(cfg.start_time).getTime() + cfg.duration_mins * 60000;
+      if (Date.now() >= endMs) {
+        broadcastToGroup(groupId, { type: 'EVENT_ENDED', groupId, reason: 'Event duration has ended.' });
+        for (const m of clients.values()) {
+          if (m.activeGroupId === groupId) {
+            m.activeGroupId = null;
+            m.role = null;
+          }
+        }
+        continue;
+      }
+      if (cfg.mode !== 'sim') continue;
 
       const w = cfg.sim_weather;
       const period = Math.max(10, Number(w.twd_period_sec || 60));

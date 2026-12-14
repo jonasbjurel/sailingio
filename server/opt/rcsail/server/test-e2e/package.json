@@ -1,0 +1,11 @@
+{
+  "name": "sailingio-e2e-bench",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node e2e.spec.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "^1.48.0"
+  }
+}

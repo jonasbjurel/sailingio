@@ -11,7 +11,7 @@ router.post('/:groupId/voice-token', requireAuth, async (req: AuthRequest, res: 
   const userId = req.user!.userId;
 
   const rows = await query(
-    `SELECT gm.role, sg.audio_mode, sg.name AS group_name, p.alias
+    `SELECT gm.role, sg.audio_mode, sg.name AS group_name, sg.start_time, sg.duration_mins, p.alias
      FROM group_members gm
      JOIN sailing_groups sg ON sg.id = gm.group_id
      JOIN profiles p ON p.user_id = gm.user_id
@@ -24,9 +24,14 @@ router.post('/:groupId/voice-token', requireAuth, async (req: AuthRequest, res: 
     return;
   }
 
-  const { role, audio_mode, alias } = rows[0];
+  const { role, audio_mode, start_time, duration_mins, alias } = rows[0];
   if (audio_mode === 'off') {
     res.status(403).json({ error: 'Voice communications are disabled for this sailing group.' });
+    return;
+  }
+  const remainingSec = Math.floor((new Date(start_time).getTime() + Number(duration_mins || 60) * 60000 - Date.now()) / 1000);
+  if (remainingSec <= 0) {
+    res.status(403).json({ error: 'This event has already ended.' });
     return;
   }
 
@@ -36,7 +41,7 @@ router.post('/:groupId/voice-token', requireAuth, async (req: AuthRequest, res: 
   const at = new AccessToken(apiKey, apiSecret, {
     identity: userId,
     name: `${alias} (${role.toUpperCase()})`,
-    ttl: '4h',
+    ttl: Math.min(14400, remainingSec),
   });
 
   // All members can listen and publish audio; the client UI enforces PTT vs Open Mic

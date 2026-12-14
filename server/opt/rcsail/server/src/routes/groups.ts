@@ -1,8 +1,29 @@
 import { Router, Response } from 'express';
 import { query } from '../db.js';
 import { AuthRequest, requireAuth } from '../middleware/auth.js';
+import { forceEndGroupSession } from '../wsHub.js';
 
 const router = Router();
+
+query(`
+  CREATE TABLE IF NOT EXISTS race_results (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    group_id UUID NOT NULL REFERENCES sailing_groups(id) ON DELETE CASCADE,
+    race_num INT NOT NULL DEFAULT 1,
+    boat_id TEXT NOT NULL,
+    boat_name TEXT NOT NULL,
+    hull_color TEXT DEFAULT '#00C7BE',
+    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    place INT NOT NULL,
+    points NUMERIC(6,2) NOT NULL,
+    finish_time_sec INT DEFAULT 0,
+    ocs_count INT DEFAULT 0,
+    status TEXT DEFAULT 'FINISHED',
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (group_id, race_num, boat_id)
+  );
+`).catch((err: any) => console.error('race_results table init error:', err));
+
 
 async function getMemberRole(groupId: string, userId: string): Promise<string | null> {
   const rows = await query<{ role: string }>('SELECT role FROM group_members WHERE group_id = $1 AND user_id = $2', [groupId, userId]);
@@ -31,6 +52,7 @@ router.get('/overview', requireAuth, async (req: AuthRequest, res: Response) => 
      FROM sailing_groups sg
      JOIN profiles p ON p.user_id = sg.owner_id
      WHERE sg.visibility = 'listed'
+       AND (sg.start_time + (sg.duration_mins || ' minutes')::interval) > NOW()
        AND NOT EXISTS (SELECT 1 FROM group_members gm WHERE gm.group_id = sg.id AND gm.user_id = $1)
      ORDER BY sg.created_at DESC`,
     [userId]
@@ -58,7 +80,8 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
   const {
     name, description, visibility, groupType, mode, audioMode,
     locationName, locationLat, locationLon, startTime, durationMins,
-    sharedTelemetry, simWeather, oneDesign, matchRaceCfg, waypoints
+    sharedTelemetry, simWeather, oneDesign, matchRaceCfg, waypoints,
+    recurrenceInterval, recurrenceCount
   } = req.body;
 
   if (!name || name.trim().length < 3) {
@@ -95,31 +118,50 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
     ? Object.assign({ signup_deadline: null, rrs_edition: '2025-2028', umpire_mode: 'auto', umpire_username: '', bracket: null }, matchRaceCfg || {})
     : { signup_deadline: null, rrs_edition: '2025-2028', umpire_mode: 'auto', umpire_username: '', bracket: null };
 
-  const rows = await query(
-    `INSERT INTO sailing_groups (
-       name, description, owner_id, visibility, group_type, mode, audio_mode,
-       location_name, location_lat, location_lon, start_time, duration_mins,
-       shared_telemetry, sim_weather, one_design, match_race_cfg, waypoints
-     )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb)
-     RETURNING *`,
-    [
-      name.trim(), safeDesc, req.user!.userId,
-      visibility || 'listed', groupType || 'casual', safeMode, safeAudio,
-      safeMode === 'real' ? (locationName || '') : 'Simulated Arena',
-      safeMode === 'real' ? (locationLat ?? null) : null,
-      safeMode === 'real' ? (locationLon ?? null) : null,
-      startTime || new Date().toISOString(),
-      Math.max(5, Number(durationMins || 60)),
-      JSON.stringify(telemetryFlags),
-      JSON.stringify(weatherCfg),
-      JSON.stringify(oneDesignCfg),
-      JSON.stringify(mrCfg),
-      JSON.stringify(Array.isArray(waypoints) ? waypoints : []),
-    ]
-  );
+  const allowedIntervals = ['30m', '60m', 'day', 'week', 'month'];
+  const isFleetRace = groupType !== 'match_race';
+  const recInt = (isFleetRace && allowedIntervals.includes(recurrenceInterval)) ? recurrenceInterval : 'none';
+  const totalRuns = recInt === 'none' ? 1 : Math.min(50, Math.max(2, Number(recurrenceCount || 2)));
+  const baseDate = startTime ? new Date(startTime) : new Date();
 
-  res.status(201).json(rows[0]);
+  const createdGroups: any[] = [];
+  for (let i = 0; i < totalRuns; i++) {
+    const runDate = new Date(baseDate.getTime());
+    if (i > 0) {
+      if (recInt === '30m') runDate.setMinutes(runDate.getMinutes() + 30 * i);
+      else if (recInt === '60m') runDate.setMinutes(runDate.getMinutes() + 60 * i);
+      else if (recInt === 'day') runDate.setDate(runDate.getDate() + i);
+      else if (recInt === 'week') runDate.setDate(runDate.getDate() + 7 * i);
+      else if (recInt === 'month') runDate.setMonth(runDate.getMonth() + i);
+    }
+    const runName = totalRuns > 1 ? `${name.trim()} #${i + 1}` : name.trim();
+    const rows = await query(
+      `INSERT INTO sailing_groups (
+         name, description, owner_id, visibility, group_type, mode, audio_mode,
+         location_name, location_lat, location_lon, start_time, duration_mins,
+         shared_telemetry, sim_weather, one_design, match_race_cfg, waypoints
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb)
+       RETURNING *`,
+      [
+        runName, safeDesc, req.user!.userId,
+        visibility || 'listed', groupType || 'casual', safeMode, safeAudio,
+        safeMode === 'real' ? (locationName || '') : 'Simulated Arena',
+        safeMode === 'real' ? (locationLat ?? null) : null,
+        safeMode === 'real' ? (locationLon ?? null) : null,
+        runDate.toISOString(),
+        Math.max(5, Number(durationMins || 60)),
+        JSON.stringify(telemetryFlags),
+        JSON.stringify(weatherCfg),
+        JSON.stringify(oneDesignCfg),
+        JSON.stringify(mrCfg),
+        JSON.stringify(Array.isArray(waypoints) ? waypoints : []),
+      ]
+    );
+    if (rows[0]) createdGroups.push(rows[0]);
+  }
+
+  res.status(201).json(Object.assign({}, createdGroups[0], { createdCount: createdGroups.length }));
 });
 
 // GET /api/groups/:id/admin — Full roster & pending join requests
@@ -214,11 +256,13 @@ router.patch('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
 
 // DELETE /api/groups/:id — Delete Event (Owner Only)
 router.delete('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
-  const rows = await query('DELETE FROM sailing_groups WHERE id = $1 AND owner_id = $2 RETURNING id', [req.params.id, req.user!.userId]);
+  const groupId = String(req.params.id);
+  const rows = await query('DELETE FROM sailing_groups WHERE id = $1 AND owner_id = $2 RETURNING id', [groupId, req.user!.userId]);
   if (rows.length === 0) {
     res.status(403).json({ error: 'Only the event Owner can delete this event.' });
     return;
   }
+  forceEndGroupSession(groupId, 'This event has been deleted by the owner.');
   res.json({ deleted: true });
 });
 
@@ -337,6 +381,553 @@ router.delete('/:id/members/:targetUserId', requireAuth, async (req: AuthRequest
   }
   await query('DELETE FROM group_members WHERE group_id = $1 AND user_id = $2', [groupId, targetId]);
   res.json({ removed: true });
+});
+
+
+// GET overall boat standings across ALL events (weighted by races sailed)
+router.get('/standings/all', requireAuth, async (_req: AuthRequest, res) => {
+  try {
+    const rows = await query(`
+      SELECT
+        boat_id,
+        MAX(boat_name) AS boat_name,
+        MAX(hull_color) AS hull_color,
+        COUNT(*)::int AS races_sailed,
+        COUNT(DISTINCT group_id)::int AS events_sailed,
+        SUM(points)::numeric(8,2) AS total_points,
+        ROUND(AVG(points), 2)::numeric(6,2) AS avg_points,
+        SUM(CASE WHEN place = 1 THEN 1 ELSE 0 END)::int AS wins,
+        SUM(CASE WHEN place <= 3 THEN 1 ELSE 0 END)::int AS podiums,
+        SUM(ocs_count)::int AS total_ocs,
+        ROUND(
+          (AVG(points) * (COUNT(*)::numeric / (COUNT(*) + 2))) + (3.5 * (2.0 / (COUNT(*) + 2))),
+          2
+        )::numeric(6,2) AS weighted_score
+      FROM race_results
+      GROUP BY boat_id
+      ORDER BY weighted_score ASC, avg_points ASC, races_sailed DESC, wins DESC
+    `);
+    res.json({ standings: rows });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Failed to load overall boat standings' });
+  }
+});
+
+// GET boat standings for a SPECIFIC event (across 1 or more races/heats)
+router.get('/:groupId/standings', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const { groupId } = req.params;
+    const rows = await query(`
+      SELECT
+        race_num,
+        boat_id,
+        boat_name,
+        hull_color,
+        place,
+        points::numeric(6,2) AS points,
+        finish_time_sec,
+        ocs_count,
+        status,
+        recorded_at
+      FROM race_results
+      WHERE group_id = $1
+      ORDER BY race_num ASC, place ASC, recorded_at ASC
+    `, [groupId]);
+    res.json({ results: rows });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Failed to load event standings' });
+  }
+});
+
+// POST / record boat race results for an event heat
+router.post('/:groupId/results', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const { groupId } = req.params;
+    const raceNum = Math.max(1, Number(req.body?.raceNum || 1));
+    const entries = Array.isArray(req.body?.entries) ? req.body.entries : [];
+    if (!entries.length) return res.status(400).json({ error: 'No boat results provided' });
+
+    for (const e of entries) {
+      if (!e.boatId) continue;
+      await query(`
+        INSERT INTO race_results (group_id, race_num, boat_id, boat_name, hull_color, user_id, place, points, finish_time_sec, ocs_count, status)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        ON CONFLICT (group_id, race_num, boat_id)
+        DO UPDATE SET
+          boat_name = EXCLUDED.boat_name,
+          hull_color = EXCLUDED.hull_color,
+          place = EXCLUDED.place,
+          points = EXCLUDED.points,
+          finish_time_sec = EXCLUDED.finish_time_sec,
+          ocs_count = EXCLUDED.ocs_count,
+          status = EXCLUDED.status,
+          recorded_at = NOW()
+      `, [
+        groupId,
+        raceNum,
+        String(e.boatId),
+        String(e.boatName || 'Boat'),
+        String(e.hullColor || '#00C7BE'),
+        e.userId || null,
+        Number(e.place || 1),
+        Number(e.points || 1),
+        Number(e.finishTimeSec || 0),
+        Number(e.ocsCount || 0),
+        String(e.status || 'FINISHED')
+      ]);
+    }
+    res.json({ ok: true, raceNum });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Failed to save race results' });
+  }
+});
+
+
+// GET all participants, pending requests, declined invites, and rejected users for an event
+router.get('/:groupId/participants', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const { groupId } = req.params;
+    const rawGrp = (await query('SELECT * FROM sailing_groups WHERE id = $1', [groupId]))[0];
+    const checkedGrp = await ensureCupGeneratedIfDeadlinePassed(rawGrp);
+    const members = await query(`
+      SELECT
+        gm.user_id,
+        COALESCE(p.alias, u.email) AS alias,
+        gm.role,
+        'APPROVED' AS status,
+        b.boat_name,
+        b.hull_color
+      FROM group_members gm
+      JOIN users u ON u.id = gm.user_id
+      LEFT JOIN profiles p ON p.user_id = u.id
+      LEFT JOIN LATERAL (
+        SELECT boat_name, hull_color FROM boats
+        WHERE boats.owner_id = gm.user_id
+        ORDER BY (boats.id = gm.active_boat_id) DESC, created_at ASC LIMIT 1
+      ) b ON TRUE
+      WHERE gm.group_id = $1
+    `, [groupId]);
+
+    const invites = await query(`
+      SELECT
+        gi.user_id,
+        COALESCE(p.alias, u.email) AS alias,
+        'member' AS role,
+        CASE
+          WHEN gi.direction = 'request' AND gi.status = 'declined' THEN 'REJECTED'
+          WHEN gi.direction = 'invite' AND gi.status = 'declined' THEN 'DECLINED'
+          WHEN gi.direction = 'request' AND gi.status = 'pending' THEN 'PENDING'
+          ELSE 'PENDING_INVITE'
+        END AS status,
+        b.boat_name,
+        b.hull_color
+      FROM group_invites gi
+      JOIN users u ON u.id = gi.user_id
+      LEFT JOIN profiles p ON p.user_id = u.id
+      LEFT JOIN LATERAL (
+        SELECT boat_name, hull_color FROM boats
+        WHERE boats.owner_id = gi.user_id
+        ORDER BY created_at ASC LIMIT 1
+      ) b ON TRUE
+      WHERE gi.group_id = $1
+        AND gi.status IN ('pending', 'declined')
+    `, [groupId]);
+
+    const byUser = new Map<string, any>();
+    for (const m of members) {
+      byUser.set(String(m.user_id), {
+        userId: m.user_id,
+        alias: m.alias,
+        role: m.role,
+        status: 'APPROVED',
+        boatName: m.boat_name || 'No Boat',
+        hullColor: m.hull_color || '#00C7BE'
+      });
+    }
+    for (const inv of invites) {
+      const key = String(inv.user_id);
+      if (!byUser.has(key)) {
+        byUser.set(key, {
+          userId: inv.user_id,
+          alias: inv.alias,
+          role: inv.role,
+          status: inv.status,
+          boatName: inv.boat_name || 'No Boat',
+          hullColor: inv.hull_color || '#00C7BE'
+        });
+      }
+    }
+
+    res.json({ participants: Array.from(byUser.values()), group: checkedGrp });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Failed to load participants' });
+  }
+});
+
+function buildMatchRaceCup(entrants: any[]) {
+  const n = entrants.length;
+  const groups: any[] = [];
+  const rounds: any[] = [];
+  let matchCounter = 1;
+
+  function makePool(poolName: string, poolBoats: any[]) {
+    const matches: any[] = [];
+    for (let i = 0; i < poolBoats.length; i++) {
+      for (let j = i + 1; j < poolBoats.length; j++) {
+        matches.push({
+          id: 'G' + (matchCounter++),
+          stage: poolName,
+          yellow: poolBoats[i],
+          blue: poolBoats[j],
+          winner: null,
+          status: 'pending'
+        });
+      }
+    }
+    return { name: poolName, boats: poolBoats, matches };
+  }
+
+  if (n === 2) {
+    rounds.push({
+      name: 'Final',
+      matches: [{ id: 'F1', stage: 'Final', yellow: entrants[0], blue: entrants[1], winner: null, status: 'active' }]
+    });
+    return { format: 'Direct Final', groups: [], rounds, activeMatchId: 'F1', champion: null, generatedAt: new Date().toISOString() };
+  }
+
+  if (n >= 6) {
+    const poolA: any[] = [];
+    const poolB: any[] = [];
+    entrants.forEach((b, idx) => (idx % 2 === 0 ? poolA.push(b) : poolB.push(b)));
+    groups.push(makePool('Group A', poolA));
+    groups.push(makePool('Group B', poolB));
+  } else {
+    groups.push(makePool('Group Stage', entrants));
+  }
+
+  if (n >= 8) {
+    rounds.push({
+      name: 'Quarter-Finals',
+      matches: [
+        { id: 'QF1', stage: 'Quarter-Finals', seedY: 'A1', seedB: 'B4', yellow: null, blue: null, winner: null, status: 'pending' },
+        { id: 'QF2', stage: 'Quarter-Finals', seedY: 'B2', seedB: 'A3', yellow: null, blue: null, winner: null, status: 'pending' },
+        { id: 'QF3', stage: 'Quarter-Finals', seedY: 'B1', seedB: 'A4', yellow: null, blue: null, winner: null, status: 'pending' },
+        { id: 'QF4', stage: 'Quarter-Finals', seedY: 'A2', seedB: 'B3', yellow: null, blue: null, winner: null, status: 'pending' }
+      ]
+    });
+    rounds.push({
+      name: 'Semi-Finals',
+      matches: [
+        { id: 'SF1', stage: 'Semi-Finals', yellow: null, blue: null, winner: null, status: 'pending' },
+        { id: 'SF2', stage: 'Semi-Finals', yellow: null, blue: null, winner: null, status: 'pending' }
+      ]
+    });
+  } else if (n >= 4) {
+    rounds.push({
+      name: 'Semi-Finals',
+      matches: [
+        { id: 'SF1', stage: 'Semi-Finals', seedY: n >= 6 ? 'A1' : '1st', seedB: n >= 6 ? 'B2' : '4th', yellow: null, blue: null, winner: null, status: 'pending' },
+        { id: 'SF2', stage: 'Semi-Finals', seedY: n >= 6 ? 'B1' : '2nd', seedB: n >= 6 ? 'A2' : '3rd', yellow: null, blue: null, winner: null, status: 'pending' }
+      ]
+    });
+  }
+
+  rounds.push({
+    name: 'Final',
+    matches: [
+      { id: 'F1', stage: 'Final', seedY: n >= 4 ? 'SF1 Winner' : '1st', seedB: n >= 4 ? 'SF2 Winner' : '2nd', yellow: null, blue: null, winner: null, status: 'pending' }
+    ]
+  });
+
+  let firstId = '';
+  if (groups.length && groups[0].matches.length) {
+    groups[0].matches[0].status = 'active';
+    groups[0].matches[0].finishers = [];
+    groups[0].matches[0].matchStartTime = new Date(Date.now() + 5 * 60000).toISOString();
+    firstId = groups[0].matches[0].id;
+  }
+
+  return {
+    format: n >= 8 ? 'Groups + QF + SF + Final' : (n >= 4 ? 'Groups + SF + Final' : 'Group Stage + Final'),
+    groups, rounds, activeMatchId: firstId, champion: null, generatedAt: new Date().toISOString()
+  };
+}
+
+function seedKnockoutFromGroups(bracket: any) {
+  const allGroupMatches = (bracket.groups || []).flatMap((g: any) => g.matches || []);
+  const allGroupsDone = allGroupMatches.length > 0 && allGroupMatches.every((m: any) => m.status === 'completed');
+  if (!allGroupsDone) return;
+
+  const rankedPools = (bracket.groups || []).map((g: any) => {
+    const winsMap = new Map<string, number>();
+    (g.boats || []).forEach((b: any) => winsMap.set(b.boatId, 0));
+    (g.matches || []).forEach((m: any) => {
+      if (m.winner) winsMap.set(m.winner.boatId, (winsMap.get(m.winner.boatId) || 0) + 1);
+    });
+    return [...(g.boats || [])].sort((a: any, b: any) => (winsMap.get(b.boatId) || 0) - (winsMap.get(a.boatId) || 0));
+  });
+
+  const firstRound = bracket.rounds?.[0];
+  if (!firstRound || firstRound.matches.some((m: any) => m.yellow || m.blue)) return;
+
+  if (rankedPools.length === 2) {
+    const [A, B] = rankedPools;
+    if (firstRound.name === 'Quarter-Finals') {
+      firstRound.matches[0].yellow = A[0] || null; firstRound.matches[0].blue = B[3] || null;
+      firstRound.matches[1].yellow = B[1] || null; firstRound.matches[1].blue = A[2] || null;
+      firstRound.matches[2].yellow = B[0] || null; firstRound.matches[2].blue = A[3] || null;
+      firstRound.matches[3].yellow = A[1] || null; firstRound.matches[3].blue = B[2] || null;
+    } else if (firstRound.name === 'Semi-Finals') {
+      firstRound.matches[0].yellow = A[0] || null; firstRound.matches[0].blue = B[1] || null;
+      firstRound.matches[1].yellow = B[0] || null; firstRound.matches[1].blue = A[1] || null;
+    }
+  } else if (rankedPools.length === 1) {
+    const P = rankedPools[0];
+    if (firstRound.name === 'Semi-Finals') {
+      firstRound.matches[0].yellow = P[0] || null; firstRound.matches[0].blue = P[3] || null;
+      firstRound.matches[1].yellow = P[1] || null; firstRound.matches[1].blue = P[2] || null;
+    } else if (firstRound.name === 'Final') {
+      firstRound.matches[0].yellow = P[0] || null; firstRound.matches[0].blue = P[1] || null;
+    }
+  }
+}
+
+async function fetchCupEntrants(groupId: string) {
+  const members = await query(`
+    SELECT gm.user_id, COALESCE(p.alias, u.email) AS alias,
+      COALESCE(b.id::text, gm.user_id::text) AS boat_id,
+      COALESCE(b.boat_name, COALESCE(p.alias, u.email) || ' Boat') AS boat_name,
+      COALESCE(b.hull_color, '#00E5FF') AS hull_color
+    FROM group_members gm
+    JOIN users u ON u.id = gm.user_id
+    LEFT JOIN profiles p ON p.user_id = u.id
+    LEFT JOIN LATERAL (
+      SELECT id, boat_name, hull_color FROM boats
+      WHERE boats.owner_id = gm.user_id
+      ORDER BY (boats.id = gm.active_boat_id) DESC, created_at ASC LIMIT 1
+    ) b ON TRUE
+    WHERE gm.group_id = $1 ORDER BY gm.joined_at ASC
+  `, [groupId]);
+  return members.map((m: any) => ({
+    userId: m.user_id, alias: m.alias, boatId: m.boat_id, boatName: m.boat_name, hullColor: m.hull_color
+  }));
+}
+
+async function ensureCupGeneratedIfDeadlinePassed(grp: any) {
+  if (!grp || grp.group_type !== 'match_race') return grp;
+  const mr = grp.match_race_cfg || {};
+  if (mr.bracket && ((mr.bracket.groups && mr.bracket.groups.length) || (mr.bracket.rounds && mr.bracket.rounds.length))) return grp;
+  if (!mr.signup_deadline || Date.now() < new Date(mr.signup_deadline).getTime()) return grp;
+
+  const entrants = await fetchCupEntrants(grp.id);
+  if (entrants.length < 2) return grp;
+
+  const bracket = buildMatchRaceCup(entrants);
+  const nextMr = Object.assign({}, mr, { bracket });
+  const updated = await query('UPDATE sailing_groups SET match_race_cfg = $1::jsonb WHERE id = $2 RETURNING *', [JSON.stringify(nextMr), grp.id]);
+  return updated[0] || grp;
+}
+
+router.post('/:groupId/match-race/generate', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const { groupId } = req.params;
+    const grp = (await query('SELECT * FROM sailing_groups WHERE id = $1', [groupId]))[0];
+    if (!grp) return res.status(404).json({ error: 'Event not found' });
+
+    const entrants = await fetchCupEntrants(groupId);
+    if (entrants.length < 2) return res.status(400).json({ error: 'At least 2 accepted/admitted boats are required to form the Match-Race Cup.' });
+
+    const bracket = buildMatchRaceCup(entrants);
+    const mrCfg = Object.assign({}, grp.match_race_cfg || {}, { bracket });
+    const updated = await query('UPDATE sailing_groups SET match_race_cfg = $1::jsonb WHERE id = $2 RETURNING *', [JSON.stringify(mrCfg), groupId]);
+    res.json({ group: updated[0], bracket });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Failed to form Match-Race Cup' });
+  }
+});
+
+router.post('/:groupId/match-race/activate', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const { groupId } = req.params;
+    const { matchId } = req.body;
+    const grp = (await query('SELECT * FROM sailing_groups WHERE id = $1', [groupId]))[0];
+    if (!grp || !grp.match_race_cfg?.bracket) return res.status(404).json({ error: 'Cup not formed yet' });
+
+    const bracket = grp.match_race_cfg.bracket;
+    for (const sec of [...(bracket.groups || []), ...(bracket.rounds || [])]) {
+      for (const m of (sec.matches || [])) {
+        if (m.id === matchId) { m.status = 'active'; m.winner = null; m.finishers = []; m.matchStartTime = new Date(Date.now() + 5 * 60000).toISOString(); }
+        else if (m.status === 'active') m.status = 'pending';
+      }
+    }
+    bracket.activeMatchId = matchId;
+    const mrCfg = Object.assign({}, grp.match_race_cfg, { bracket });
+    const updated = await query('UPDATE sailing_groups SET match_race_cfg = $1::jsonb WHERE id = $2 RETURNING *', [JSON.stringify(mrCfg), groupId]);
+    res.json({ group: updated[0], bracket });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Failed to activate match' });
+  }
+});
+
+router.post('/:groupId/match-race/advance', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const { groupId } = req.params;
+    const { matchId, winnerBoatId } = req.body;
+    const grp = (await query('SELECT * FROM sailing_groups WHERE id = $1', [groupId]))[0];
+    if (!grp || !grp.match_race_cfg?.bracket) return res.status(404).json({ error: 'Cup not formed yet' });
+
+    const bracket = grp.match_race_cfg.bracket;
+    let winnerObj: any = null;
+    let foundKoRound = -1;
+    let foundKoIdx = -1;
+
+    for (const g of (bracket.groups || [])) {
+      for (const m of (g.matches || [])) {
+        if (m.id === matchId) {
+          if (m.yellow && (m.yellow.boatId === winnerBoatId || m.yellow.userId === winnerBoatId)) winnerObj = m.yellow;
+          else if (m.blue && (m.blue.boatId === winnerBoatId || m.blue.userId === winnerBoatId)) winnerObj = m.blue;
+          if (winnerObj) { m.winner = winnerObj; m.status = 'completed'; }
+        }
+      }
+    }
+
+    (bracket.rounds || []).forEach((rnd: any, rIdx: number) => {
+      (rnd.matches || []).forEach((m: any, mIdx: number) => {
+        if (m.id === matchId) {
+          foundKoRound = rIdx;
+          foundKoIdx = mIdx;
+          if (m.yellow && (m.yellow.boatId === winnerBoatId || m.yellow.userId === winnerBoatId)) winnerObj = m.yellow;
+          else if (m.blue && (m.blue.boatId === winnerBoatId || m.blue.userId === winnerBoatId)) winnerObj = m.blue;
+          if (winnerObj) { m.winner = winnerObj; m.status = 'completed'; }
+        }
+      });
+    });
+
+    if (!winnerObj) return res.status(400).json({ error: 'Winner boat not found in match' });
+
+    seedKnockoutFromGroups(bracket);
+
+    if (foundKoRound >= 0) {
+      if (foundKoRound + 1 < bracket.rounds.length) {
+        const nextM = bracket.rounds[foundKoRound + 1].matches[Math.floor(foundKoIdx / 2)];
+        if (nextM) {
+          if (foundKoIdx % 2 === 0) nextM.yellow = winnerObj;
+          else nextM.blue = winnerObj;
+        }
+      } else {
+        bracket.champion = winnerObj;
+      }
+    }
+
+    let nextActiveId = '';
+    for (const sec of [...(bracket.groups || []), ...(bracket.rounds || [])]) {
+      for (const m of (sec.matches || [])) {
+        if (m.status === 'pending' && m.yellow && m.blue) {
+          m.status = 'active';
+          m.finishers = [];
+          m.matchStartTime = new Date(Date.now() + 5 * 60000).toISOString();
+          nextActiveId = m.id;
+          break;
+        }
+      }
+      if (nextActiveId) break;
+    }
+    bracket.activeMatchId = nextActiveId;
+
+    const mrCfg = Object.assign({}, grp.match_race_cfg, { bracket });
+    const updated = await query('UPDATE sailing_groups SET match_race_cfg = $1::jsonb WHERE id = $2 RETURNING *', [JSON.stringify(mrCfg), groupId]);
+    res.json({ group: updated[0], bracket });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Failed to advance match' });
+  }
+});
+
+
+// POST /api/groups/:groupId/match-race/finish-boat — Record each boat crossing finish; advance once BOTH boats finish
+router.post('/:groupId/match-race/finish-boat', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const { groupId } = req.params;
+    const { matchId, boatId } = req.body;
+    const grp = (await query('SELECT * FROM sailing_groups WHERE id = $1', [groupId]))[0];
+    if (!grp || !grp.match_race_cfg?.bracket) return res.status(404).json({ error: 'Cup not formed yet' });
+
+    const bracket = grp.match_race_cfg.bracket;
+    let targetMatch: any = null;
+    let foundKoRound = -1;
+    let foundKoIdx = -1;
+
+    for (const g of (bracket.groups || [])) {
+      for (const m of (g.matches || [])) {
+        if (m.id === matchId) targetMatch = m;
+      }
+    }
+    (bracket.rounds || []).forEach((rnd: any, rIdx: number) => {
+      (rnd.matches || []).forEach((m: any, mIdx: number) => {
+        if (m.id === matchId) {
+          targetMatch = m;
+          foundKoRound = rIdx;
+          foundKoIdx = mIdx;
+        }
+      });
+    });
+
+    if (!targetMatch) return res.status(404).json({ error: 'Match not found' });
+    if (!Array.isArray(targetMatch.finishers)) targetMatch.finishers = [];
+
+    const isYellow = targetMatch.yellow && (targetMatch.yellow.boatId === boatId || targetMatch.yellow.userId === boatId);
+    const isBlue = targetMatch.blue && (targetMatch.blue.boatId === boatId || targetMatch.blue.userId === boatId);
+    const entrant = isYellow ? targetMatch.yellow : (isBlue ? targetMatch.blue : null);
+    if (!entrant) return res.status(400).json({ error: 'Boat not in this match' });
+
+    if (!targetMatch.finishers.some((f: any) => f.boatId === entrant.boatId)) {
+      targetMatch.finishers.push(entrant);
+    }
+    if (!targetMatch.winner) {
+      targetMatch.winner = targetMatch.finishers[0];
+    }
+
+    // Once BOTH boats have crossed the finish line, complete heat & transition to next heat
+    if (targetMatch.finishers.length >= 2) {
+      targetMatch.status = 'completed';
+      seedKnockoutFromGroups(bracket);
+
+      if (foundKoRound >= 0) {
+        if (foundKoRound + 1 < bracket.rounds.length) {
+          const nextM = bracket.rounds[foundKoRound + 1].matches[Math.floor(foundKoIdx / 2)];
+          if (nextM) {
+            if (foundKoIdx % 2 === 0) nextM.yellow = targetMatch.winner;
+            else nextM.blue = targetMatch.winner;
+          }
+        } else {
+          bracket.champion = targetMatch.winner;
+        }
+      }
+
+      let nextActiveId = '';
+      for (const sec of [...(bracket.groups || []), ...(bracket.rounds || [])]) {
+        for (const m of (sec.matches || [])) {
+          if (m.status === 'pending' && m.yellow && m.blue) {
+            m.status = 'active';
+            m.finishers = [];
+            m.matchStartTime = new Date(Date.now() + 5 * 60000).toISOString();
+            nextActiveId = m.id;
+            break;
+          }
+        }
+        if (nextActiveId) break;
+      }
+      bracket.activeMatchId = nextActiveId;
+    }
+
+    const mrCfg = Object.assign({}, grp.match_race_cfg, { bracket });
+    const updated = await query(
+      'UPDATE sailing_groups SET match_race_cfg = $1::jsonb WHERE id = $2 RETURNING *',
+      [JSON.stringify(mrCfg), groupId]
+    );
+    res.json({ group: updated[0], bracket, bothFinished: targetMatch.status === 'completed' });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Failed to record boat finish' });
+  }
 });
 
 export default router;

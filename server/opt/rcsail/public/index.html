@@ -283,6 +283,56 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
     letter-spacing: 0.2px;
   }
   .ais-alert-banner.show { display: block; }
+  .prestart-lobby {
+    display: none;
+    background: linear-gradient(145deg, #0B1420, #152438);
+    border: 2px solid var(--amber);
+    border-radius: 14px;
+    padding: 28px 18px;
+    margin-bottom: 12px;
+    text-align: center;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.55);
+  }
+  .prestart-lobby.show { display: block; }
+  .psl-badge {
+    display: inline-block; padding: 4px 12px; border-radius: 999px;
+    font-size: 11px; font-weight: 800; letter-spacing: 0.8px; text-transform: uppercase;
+    background: rgba(255,149,0,0.22); color: #FFC46B; border: 1px solid rgba(255,149,0,0.5);
+  }
+  .psl-clock {
+    font-size: 54px; font-weight: 900; font-variant-numeric: tabular-nums;
+    color: #FFFFFF; margin: 12px 0 6px; letter-spacing: 1px;
+  }
+  .prestart-lobby.final-min { border-color: var(--red); }
+  .prestart-lobby.final-min .psl-clock { color: #FF6B63; }
+  .psl-sub { font-size: 13px; color: var(--g-label); max-width: 460px; margin: 0 auto 14px; }
+
+  .race-clock-bar {
+    display: none; background: linear-gradient(135deg, #0E1620, #162231);
+    border: 1px solid var(--g-border); border-radius: 10px; padding: 9px 14px;
+    margin-bottom: 10px; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+  .race-clock-bar.show { display: flex; }
+  .race-clock-bar.prestart { border-color: var(--amber); background: linear-gradient(135deg, rgba(255,149,0,0.16), #131C26); }
+  .race-clock-bar.final-min { border-color: var(--red); background: linear-gradient(135deg, rgba(255,59,48,0.22), #131C26); }
+  .race-clock-bar.racing { border-color: var(--green); background: linear-gradient(135deg, rgba(52,199,89,0.16), #131C26); }
+  .rc-left { display: flex; align-items: center; gap: 10px; }
+  .rc-pill {
+    font-size: 10px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase;
+    padding: 4px 8px; border-radius: 6px; background: rgba(0,199,190,0.18); color: var(--cyan);
+  }
+  .race-clock-bar.prestart .rc-pill { background: rgba(255,149,0,0.25); color: #FFC46B; }
+  .race-clock-bar.final-min .rc-pill { background: rgba(255,59,48,0.3); color: #FF8580; }
+  .race-clock-bar.racing .rc-pill { background: rgba(52,199,89,0.25); color: #34C759; }
+  .rc-event-name { font-size: 13px; font-weight: 700; color: #FFFFFF; }
+  .rc-timers { display: flex; align-items: center; gap: 16px; }
+  .rc-metric { display: flex; flex-direction: column; align-items: flex-end; }
+  .rc-lbl { font-size: 9px; font-weight: 700; color: var(--g-label); letter-spacing: 0.4px; }
+  .rc-val { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; color: #FFFFFF; line-height: 1.1; }
+  .race-clock-bar.prestart .rc-val.primary-clk { color: #FFC46B; }
+  .race-clock-bar.final-min .rc-val.primary-clk { color: #FF6B63; }
+  .race-clock-bar.racing .rc-val.primary-clk { color: #34C759; }
+
   .ais-alert-banner.caution {
     background: rgba(255, 149, 0, 0.2);
     border-color: var(--amber);
@@ -476,12 +526,43 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
 
 
 <section id="view-waypoints" class="view">
+        <div class="prestart-lobby" id="prestartLobby">
+          <span class="psl-badge" id="pslBadge">PRE-START HOLDING AREA</span>
+          <div style="font-size:18px;font-weight:800;color:#FFFFFF;margin-top:8px;" id="pslTitle">Fleet Race</div>
+          <div class="psl-clock" id="pslClock">-05:00</div>
+          <div class="psl-sub" id="pslSub">Boats are held in the pre-start zone (20–50 m in front of the 20 m starting line). All skippers are released at -05:00 for pre-start maneuvering.</div>
+          <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
+            <button class="mini-btn" onclick="FleetHub.toggleRaceAudio()" id="pslHornBtn">Horn: ON</button>
+            <button class="mini-btn" onclick="switchTab('fleet')">Back to Fleet Hub</button>
+          </div>
+        </div>
+        <div class="race-clock-bar" id="raceClockBar">
+          <div class="rc-left">
+            <span class="rc-pill" id="rcPhasePill">EVENT SCHEDULED</span>
+            <span class="rc-event-name" id="rcEventName">Fleet Race</span>
+          </div>
+          <div class="rc-timers">
+            <div class="rc-metric" id="rcElapsedBox" style="display:none;">
+              <span class="rc-lbl">RACE ONGOING</span>
+              <span class="rc-val" id="rcElapsedVal">00:00</span>
+            </div>
+            <div class="rc-metric">
+              <span class="rc-lbl" id="rcMainLabel">STARTS IN</span>
+              <span class="rc-val primary-clk" id="rcMainVal">--:--</span>
+            </div>
+            <button class="mini-btn" id="rcAudioBtn" onclick="FleetHub.toggleRaceAudio()">Horn: ON</button>
+          </div>
+        </div>
         <div class="ais-alert-banner" id="aisCpaBanner"></div>
 
 	<div class="map-card">
 		<div class="map-toolbar">
 			<span class="map-badge" id="mapLayerBadge">LOCAL VECTOR CHART</span>
 			<div class="map-actions">
+				<button class="mini-btn" id="wpPttBtn" disabled style="display:none;user-select:none;-webkit-user-select:none;touch-action:manipulation;"
+					onpointerdown="FleetHub.onPttDown(event)"
+					onpointerup="FleetHub.onPttUp(event)"
+					onpointercancel="FleetHub.onPttUp(event)">VHF PTT</button>
             		<select class="mini-btn" id="wpModeSelect" onchange="setMode(+this.value)" style="direction:ltr; text-align:left;">
               			<option value="0">MANUAL</option>
               			<option value="1">HEADING</option>
@@ -623,6 +704,26 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
 <div class="g-box"><div class="g-box-head"><span>BEARING</span><span>TRUE</span></div><div class="g-val"><span id="plotActiveBrg">030°</span></div></div>
 <div class="g-box"><div class="g-box-head"><span>LAYLINE</span><span>OFFSET</span></div><div class="g-val"><span id="plotLayline">42</span><span class="g-unit">m</span></div></div>
 </div>
+        <div class="card" id="regattaScoreboardCard" style="display:none;margin-top:10px;padding:12px 14px;background:#0B1420;border:1.5px solid #2A3F59;color:#F8FAFC;box-shadow:0 8px 24px rgba(0,0,0,0.45);">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong style="font-size:13px;color:#38BDF8;letter-spacing:0.5px;">REGATTA STANDINGS &amp; SCOREBOARD</strong>
+            <span id="regattaScoreboardSub" style="font-size:11px;color:#CBD5E1;font-weight:600;">Ranked by Marks Rounded &amp; VMG ETA</span>
+          </div>
+          <div style="overflow-x:auto;">
+            <table style="width:100%;border-collapse:collapse;font-size:12px;text-align:left;color:#F8FAFC;">
+              <thead>
+                <tr style="border-bottom:1.5px solid #334155;background:#132033;color:#93C5FD;font-size:11px;text-transform:uppercase;letter-spacing:0.4px;">
+                  <th style="padding:5px 6px;">Pos</th>
+                  <th style="padding:5px 6px;">Boat / Skipper</th>
+                  <th style="padding:5px 6px;">Marks Passed</th>
+                  <th style="padding:5px 6px;">Dist / VMG (ETA)</th>
+                  <th style="padding:5px 6px;">Penalties &amp; Status</th>
+                </tr>
+              </thead>
+              <tbody id="regattaScoreboardBody"></tbody>
+            </table>
+          </div>
+        </div>
 </section>
 
 <section id="view-polar" class="view">
@@ -696,7 +797,8 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
             <input id="fh-login-pass" class="fh-input" type="password" placeholder="Password" />
           </div>
           <div class="fh-row">
-            <button class="fh-btn" style="width:100%;" onclick="FleetHub.login()">Login</button>
+            <button class="fh-btn" style="flex:1;" onclick="FleetHub.login()">Login</button>
+            <button class="fh-btn sec" type="button" onclick="FleetHub.openForgotModal()">Forgot User / Password</button>
           </div>
         </div>
 
@@ -731,9 +833,12 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
       </div>
 
       <div id="fh-auth-logged-in" style="display:none;margin-top:10px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
           <span>Skipper: <strong id="fh-user-name"></strong> <span class="fh-badge">ACTIVE</span></span>
-          <button class="fh-btn danger" onclick="FleetHub.logout()">Logout</button>
+          <div style="display:flex;gap:6px;">
+            <button class="fh-btn sec" onclick="FleetHub.logout()">Logout</button>
+            <button class="fh-btn danger" onclick="FleetHub.deleteAccount()">Delete Account</button>
+          </div>
         </div>
         <div id="fh-user-email-line" class="fh-muted" style="margin-top:4px;"></div>
         <div class="fh-row" style="margin-top:6px;">
@@ -747,10 +852,11 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
           <select id="fh-boat-select" class="fh-input" onchange="FleetHub.selectBoat(this.value)">
             <option value="">-- Select My Boat --</option>
           </select>
+          <button id="fh-btn-save-boat" class="fh-btn sec" type="button" onclick="FleetHub.saveCurrentBoat()">Save Boat</button>
+          <button id="fh-btn-del-boat" class="fh-btn danger" type="button" onclick="FleetHub.deleteCurrentBoat()">Delete Boat</button>
         </div>
         <div class="fh-row">
           <input id="fh-boat-name" class="fh-input" placeholder="New Boat Name (e.g. SWE 42)" />
-          <input id="fh-boat-color" type="color" value="#00E5FF" style="width:38px;height:34px;border:none;background:none;cursor:pointer;" />
           <button class="fh-btn" onclick="FleetHub.addBoat()">+ Boat</button>
         </div>
       </div>
@@ -763,21 +869,22 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
       <div class="fh-row">
         <button class="fh-btn" style="flex:1;" onclick="FleetHub.openCreateModal(false)">+ Create Event...</button>
         <button id="fh-btn-edit-event" class="fh-btn sec" style="display:none;" onclick="FleetHub.openCreateModal(true)">Edit Event</button>
+          <button id="fh-btn-participants" class="fh-btn sec" type="button" style="display:none;" onclick="FleetHub.openParticipantsModal()">Participants</button>
       </div>
 
       <div class="fh-row">
-        <select id="fh-discover-select" class="fh-input">
-          <option value="">-- Browse Listed Events --</option>
+        <select id="fh-discover-select" class="fh-input" onchange="FleetHub.onManageEventChange()">
+          <option value="">-- Select or Browse Events --</option>
         </select>
-        <button class="fh-btn sec" onclick="FleetHub.requestJoin()">Request Join</button>
+        <button id="fh-btn-req-join" class="fh-btn sec" style="display:none;" onclick="FleetHub.requestJoin()">Request Join</button>
         <button class="fh-btn sec" onclick="FleetHub.refreshAll()">Refresh</button>
       </div>
+      <div id="fh-manage-meta" class="fh-muted" style="margin-top:4px;">Select an event above to edit, request join, or send invites.</div>
 
-      <div class="fh-row" style="border-top:1px solid var(--g-border);padding-top:8px;">
+      <div id="fh-invite-row" class="fh-row" style="display:none;border-top:1px solid var(--g-border);padding-top:8px;">
         <input id="fh-invite-user" class="fh-input" placeholder="Invite Skipper Username or Alias" />
         <button class="fh-btn" onclick="FleetHub.sendInvite()">Send Invite</button>
       </div>
-      <div class="fh-muted" style="margin-top:6px;">Invites are sent for your currently selected active event.</div>
     </div>
 
     <!-- CARD 3: ACTIVE EVENT & VHF VOICE -->
@@ -793,12 +900,13 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
       <div class="fh-row">
         <button id="fh-btn-sync" class="fh-btn" onclick="FleetHub.toggleSync()">Start Telemetry Sync</button>
         <button id="fh-btn-voice" class="fh-btn sec" onclick="FleetHub.toggleVoice()">Connect Voice</button>
+        <button class="fh-btn sec" type="button" onclick="FleetHub.openSoundCheck()">Sound Check</button>
       </div>
       <div class="fh-row">
         <button id="fh-btn-ptt" class="fh-btn ptt" disabled
-          onpointerdown="FleetHub.setMic(true)"
-          onpointerup="FleetHub.setMic(false)"
-          onpointerleave="FleetHub.setMic(false)">HOLD TO TALK (VHF)</button>
+          onpointerdown="FleetHub.onPttDown(event)"
+          onpointerup="FleetHub.onPttUp(event)"
+          onpointercancel="FleetHub.onPttUp(event)">HOLD TO TALK (VHF)</button>
       </div>
       <div id="fh-voice-peers" class="fh-muted" style="margin-top:6px;">Voice idle.</div>
     </div>
@@ -856,9 +964,61 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
       </tbody>
     </table>
   </div>
+
+  <!-- CARD 6: BOAT SERIES & WEIGHTED REGATTA SCOREBOARD -->
+  <div class="card" id="fh-card-series" style="margin-top:12px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+      <div class="card-title" style="margin:0;">6. Boat Series &amp; Regatta Scoreboard</div>
+      <button class="fh-btn sec" type="button" onclick="FleetHub.recordCurrentHeatResult()">Record Heat</button>
+    </div>
+    <div class="fh-row" style="margin-top:8px;">
+      <select id="fh-series-scope" class="fh-input" onchange="FleetHub.loadFleetSeriesScoreboard()">
+        <option value="event">Selected Event (RRS Low Point)</option>
+        <option value="all">All Events (Weighted by Races Sailed)</option>
+      </select>
+      <select id="fh-series-event" class="fh-input" onchange="FleetHub.loadFleetSeriesScoreboard()">
+        <option value="">-- Select Event --</option>
+      </select>
+    </div>
+    <div id="fh-series-sub" class="fh-muted" style="margin-top:6px;">
+      Boat standings (Low Point System: 1st = 1 pt, 2nd = 2 pts; 1 discard after 4+ races).
+    </div>
+    <table class="fh-table">
+      <thead id="fh-series-thead"></thead>
+      <tbody id="fh-series-tbody">
+        <tr><td class="fh-muted">No recorded boat results yet.</td></tr>
+      </tbody>
+    </table>
+  </div>
   <div id="fh-audio-sink" style="display:none;"></div>
   <!-- CREATE / EDIT EVENT POP-UP MODAL -->
-  <div id="fh-create-modal" class="fh-modal-backdrop" onclick="if(event.target===this)FleetHub.closeCreateModal()">
+    <!-- EVENT PARTICIPANTS MODAL -->
+  <div id="fh-participants-modal" class="fh-modal-backdrop" style="display:none;">
+    <div class="fh-modal" style="max-width:520px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h3 id="fh-part-title" style="margin:0;">Event Participants</h3>
+        <button class="fh-btn sec" type="button" style="padding:4px 9px;" onclick="FleetHub.closeParticipantsModal()">Close</button>
+      </div>
+      <div id="fh-part-summary" class="fh-muted" style="margin-bottom:8px;">Loading roster...</div>
+      <div style="overflow-x:auto;max-height:360px;">
+        <table class="fh-table">
+          <thead>
+            <tr>
+              <th>Skipper</th>
+              <th>Boat</th>
+              <th>Role</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="fh-part-body">
+            <tr><td colspan="4" class="fh-muted">Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+<div id="fh-create-modal" class="fh-modal-backdrop" onclick="if(event.target===this)FleetHub.closeCreateModal()">
     <div class="fh-modal">
       <div class="fh-modal-hdr">
         <strong id="fhm-modal-title" style="font-size:15px;color:var(--cyan);">CREATE EVENT</strong>
@@ -951,6 +1111,22 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
       </div>
       <div class="fh-muted" style="margin-top:3px;">Displayed in each skipper's local timezone based on their hometown.</div>
 
+      <!-- RECURRENCE (FLEET RACE CREATE ONLY) -->
+      <div id="fhm-recur-box" style="margin-top:8px;">
+        <label class="fh-field-lbl">Recurrence (Fleet Race Series)</label>
+        <div class="fh-row">
+          <select id="fhm-recur-interval" class="fh-input" onchange="document.getElementById('fhm-recur-count').style.display=(this.value==='none'?'none':'block')">
+            <option value="none">None (Single Event)</option>
+            <option value="30m">Every 30 Minutes</option>
+            <option value="60m">Every 60 Minutes</option>
+            <option value="day">Every Day</option>
+            <option value="week">Every Week</option>
+            <option value="month">Every Month</option>
+          </select>
+          <input id="fhm-recur-count" class="fh-input" type="number" min="2" max="50" value="3" style="max-width:110px;display:none;" title="Number of recurring races" placeholder="# Events" />
+        </div>
+      </div>
+
       <!-- 5) WIND & SEA CURRENT (SIMULATED ONLY) -->
       <div id="fhm-wind-box" style="display:none;">
         <label class="fh-field-lbl">5. Wind Direction &nbsp;|&nbsp; 6. Mean Wind &amp; Max Gust (kts)</label>
@@ -1005,8 +1181,90 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
 
       <div id="fhm-err" class="fh-err"></div>
       <div class="fh-row" style="margin-top:14px;">
-        <button id="fhm-submit-btn" class="fh-btn" style="width:100%;padding:12px;" onclick="FleetHub.submitCreateModal()">Create Event</button>
+        <button id="fhm-delete-btn" class="fh-btn danger" style="display:none;padding:12px 14px;" onclick="FleetHub.deleteEditingEvent()">Delete Event</button>
+        <button id="fhm-submit-btn" class="fh-btn" style="flex:1;padding:12px;" onclick="FleetHub.submitCreateModal()">Create Event</button>
       </div>
+    </div>
+  </div>
+  <!-- FORGOT USERNAME / PASSWORD MODAL -->
+  <div id="fh-forgot-modal" class="fh-modal-backdrop" onclick="if(event.target===this)FleetHub.closeForgotModal()">
+    <div class="fh-modal" style="max-width:420px;">
+      <div class="fh-modal-hdr">
+        <strong style="font-size:15px;color:var(--cyan);">RECOVER USERNAME / PASSWORD</strong>
+        <button class="fh-btn danger" style="padding:4px 10px;" onclick="FleetHub.closeForgotModal()">Close</button>
+      </div>
+      <div class="fh-muted">Enter your registered e-mail address. We will send your skipper username and a unique, single-use link to set a new password.</div>
+      <label class="fh-field-lbl">Registered E-Mail</label>
+      <div class="fh-row">
+        <input id="fh-forgot-email" class="fh-input" type="email" placeholder="skipper@example.com" />
+      </div>
+      <div id="fh-forgot-msg" class="fh-err"></div>
+      <div class="fh-row" style="margin-top:12px;">
+        <button class="fh-btn" style="width:100%;padding:11px;" onclick="FleetHub.submitForgotPassword()">Send Username &amp; Reset Link</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SET NEW PASSWORD MODAL (FROM UNIQUE EMAIL LINK) -->
+  <div id="fh-reset-modal" class="fh-modal-backdrop">
+    <div class="fh-modal" style="max-width:420px;">
+      <div class="fh-modal-hdr">
+        <strong style="font-size:15px;color:var(--cyan);">SET NEW PASSWORD</strong>
+        <button class="fh-btn danger" style="padding:4px 10px;" onclick="FleetHub.closeResetModal()">Close</button>
+      </div>
+      <div class="fh-muted">Enter your new password twice below to complete recovery.</div>
+      <label class="fh-field-lbl">New Password (min 6 chars)</label>
+      <div class="fh-row">
+        <input id="fh-reset-pass1" class="fh-input" type="password" placeholder="New password" />
+      </div>
+      <label class="fh-field-lbl">Confirm New Password</label>
+      <div class="fh-row">
+        <input id="fh-reset-pass2" class="fh-input" type="password" placeholder="Re-enter new password" />
+      </div>
+      <div id="fh-reset-msg" class="fh-err"></div>
+      <div class="fh-row" style="margin-top:12px;">
+        <button class="fh-btn" style="width:100%;padding:11px;" onclick="FleetHub.submitResetPassword()">Save New Password</button>
+      </div>
+    </div>
+  </div>
+  <!-- SOUND CHECK MODAL -->
+  <div id="fh-sound-modal" class="fh-modal-backdrop" onclick="if(event.target===this)FleetHub.closeSoundCheck()">
+    <div class="fh-modal" style="max-width:440px;">
+      <div class="fh-modal-hdr">
+        <strong style="font-size:15px;color:var(--cyan);">VHF AUDIO &amp; MIC SOUND CHECK</strong>
+        <button class="fh-btn danger" style="padding:4px 10px;" onclick="FleetHub.closeSoundCheck()">Close</button>
+      </div>
+
+      <label class="fh-field-lbl" style="margin-top:4px;">1. Speaker / Headset Test</label>
+      <div class="fh-row">
+        <button class="fh-btn sec" style="flex:1;" type="button" onclick="FleetHub.testSpeakerChime()">Play Test Chime</button>
+      </div>
+
+      <label class="fh-field-lbl">2. Select Microphone</label>
+      <div class="fh-row">
+        <select id="fh-sc-mic-select" class="fh-input" onchange="FleetHub.onSoundCheckMicChange(this.value)">
+          <option value="">Default Microphone</option>
+        </select>
+      </div>
+
+      <label class="fh-field-lbl">3. Microphone Gain Boost (<span id="fh-sc-gain-lbl">1.0x</span>)</label>
+      <div class="fh-row">
+        <input id="fh-sc-gain" type="range" min="1.0" max="5.0" step="0.2" value="1.0" style="flex:1;accent-color:var(--cyan);" oninput="FleetHub.onSoundCheckGainChange(+this.value)" />
+        <button class="fh-btn sec" type="button" onclick="document.getElementById('fh-sc-gain').value='1.0';FleetHub.onSoundCheckGainChange(1.0)">Reset</button>
+      </div>
+
+      <label class="fh-field-lbl">4. Live Microphone Input Level</label>
+      <div style="background:#0E1620;border:1px solid var(--g-border);border-radius:8px;padding:10px;margin-top:4px;">
+        <div style="width:100%;height:14px;background:#162231;border-radius:7px;overflow:hidden;">
+          <div id="fh-sc-meter" style="width:0%;height:100%;background:linear-gradient(90deg,#34C759,#FF9500,#FF3B30);transition:width 0.08s linear;"></div>
+        </div>
+        <div id="fh-sc-status" class="fh-muted" style="margin-top:6px;">Speak into your microphone to test input level...</div>
+      </div>
+
+      <div class="fh-row" style="margin-top:12px;">
+        <button id="fh-sc-echo-btn" class="fh-btn" style="width:100%;padding:11px;" type="button" onclick="FleetHub.recordAndPlayEcho()">Record 3s Voice &amp; Play Back</button>
+      </div>
+      <div id="fh-sc-err" class="fh-err"></div>
     </div>
   </div>
 </section>
@@ -1075,6 +1333,13 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
       <!-- 2. BOAT SETTINGS -->
       <div class="section-title">Boat Settings</div>
       <div class="card">
+        <div class="row">
+          <div>
+            <span class="row-label">Boat Hull Color</span>
+            <span class="row-sub">Chart icon &amp; heading line color on map</span>
+          </div>
+          <input id="fh-boat-color" type="color" value="#00E5FF" style="width:44px;height:32px;padding:0;border:none;background:transparent;cursor:pointer;" oninput="FleetHub.onBoatColorInput(this.value)" />
+        </div>
         <div class="row">
           <div>
             <span class="row-label">Max Rudder Angle</span>
@@ -1212,8 +1477,25 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
 <div class="toast" id="toast">Saved</div>
 <script>
 
-const isStandaloneSim = (window.location.protocol === 'file:' || window.location.hostname.includes('myrail.io'));
-let simModeEnabled = isStandaloneSim ? true : false;
+let hostCheckDone = false;
+let isStandaloneSim = (window.location.protocol === 'file:' || new URLSearchParams(window.location.search).get('sim') === '1');
+let simModeEnabled = isStandaloneSim;
+async function detectHardwareHost() {
+  if (isStandaloneSim) { applySimToggleUi(); return; }
+  try {
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), 1200);
+    const r = await fetch('/api/state', { signal: c.signal });
+    clearTimeout(t);
+    if (!r.ok) throw new Error();
+    isStandaloneSim = false; hostCheckDone = true;
+  } catch (_) {
+    isStandaloneSim = true;
+    simModeEnabled = true;
+    hostCheckDone = true;
+    applySimToggleUi();
+  }
+}
 
 function applySimToggleUi() {
   const toggle = document.getElementById('simEnabledToggle');
@@ -1277,8 +1559,17 @@ async function pushSimParamsToEsp() {
 
 const safeStorage = {
 mem: {},
-get(k) { try { return localStorage.getItem(k); } catch (e) { return Reflect.get(this.mem, k) || ''; } },
-set(k, v) { try { localStorage.setItem(k, v); } catch (e) { Reflect.set(this.mem, k, v); } }
+get(k) {
+  try {
+    const v = localStorage.getItem(k);
+    if (v !== null && v !== '') return v;
+  } catch (e) {}
+  return Reflect.get(this.mem, k) || '';
+},
+set(k, v) {
+  Reflect.set(this.mem, k, v);
+  try { localStorage.setItem(k, v); } catch (e) {}
+}
 };
 window.DEMO_SIM = {
 lat: 59.286056, lon: 18.929566, hdg: 315, targetHdg: 315, twd: 320, tws: 11.5,
@@ -1340,9 +1631,17 @@ return { dist, brg: (Math.atan2(y, x) * 180 / Math.PI + 360) % 360 };
 
 window.SIM_KEYS = { left: false, right: false, up: false, down: false };
 
+window.addEventListener('blur', function() {
+  window.SIM_KEYS = { left: false, right: false, up: false, down: false };
+});
+
 window.addEventListener('keydown', function(e) {
   const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
-  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+  if (e.target && e.target.id === 'wpModeSelect' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    e.target.blur();
+  } else if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
+    return;
+  }
 
   if (e.key === 'ArrowLeft' || e.key === ',' || e.key === '\u003C') {
     window.SIM_KEYS.left = true;
@@ -1525,6 +1824,20 @@ function getOptimalPolarAngles(windSpeedKts, twdDeg, driftSpdKts, driftHdgDeg, c
 
 
 function stepPhysics() {
+  const lobbyHold = document.getElementById('prestartLobby');
+  const isMrHold = (window.isMatchRaceSpectator && window.isMatchRaceSpectator()) || (window.isMatchRacePreReleaseHold && window.isMatchRacePreReleaseHold());
+  if ((lobbyHold && lobbyHold.classList.contains('show')) || isMrHold) {
+    const s = window.DEMO_SIM;
+    return {
+      mode: s.mode, train: s.train, activeWp: s.activeWp,
+      awd: 0, aws: s.tws, twd: s.twd, tws: s.tws,
+      stw: 0, sog: 0, hdg: s.hdg, cog: s.hdg, ctw: s.hdg,
+      driftSpd: 0, driftHdg: 90, vmg: 0, heel: 0, waveRms: 0.2,
+      laylineDist: 0, beatAngle: 42, gybeAngle: 145,
+      etaSec: 0, polarUnmapped: false, gpsValid: true,
+      lat: s.lat, lon: s.lon, rudOut: 1500, shtOut: 1500, callout: ''
+    };
+  }
   const s = window.DEMO_SIM, t = Date.now() / 1000;
   const keys = window.SIM_KEYS || { left: false, right: false, up: false, down: false };
   const steerInput = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
@@ -1539,15 +1852,15 @@ function stepPhysics() {
   const wp = s.settings.wp.at(s.activeWp) || s.settings.wp.at(0);
   const nav = calcNav(s.lat, s.lon, wp.lat, wp.lon);
 
-  if (s.mode === 2 && nav.dist < 12) {
+  if (s.mode === 2 && (!window.REGATTA_STATE || !window.REGATTA_STATE.active) && nav.dist < 12) {
     s.activeWp = (s.activeWp + 1) % 3;
     s.callout = "Waypoint reached";
     selectActiveWp(s.activeWp);
   }
 
-  // Positive heel (wind from Stbd) rounds bow UP into the wind (toward Stbd = -hdg)
+  // Wind from Port (heel < 0) luffs bow UP to Port (-hdg), requiring Stbd rudder (+PWM); Wind from Stbd (heel > 0) luffs UP to Stbd (+hdg)
   const whGain = (typeof weatherHelmGain !== 'undefined') ? weatherHelmGain : 0.18;
-  const weatherHelmRate = -(s.heel || 0) * whGain;
+  const weatherHelmRate = (s.heel || 0) * whGain;
 
   const relWindToWp = ((nav.brg - liveTwd + 540) % 360) - 180;
 const polarOpt = getOptimalPolarAngles(liveTws, liveTwd, dSpd, dHdg, s.stw);
@@ -1567,6 +1880,10 @@ const portGybeGround = polarOpt.stbdTackGybeGround;
   let realLaylineDist = 0;
   let rudderRate = 0;
 
+  if (window.FleetHub && window.FleetHub.evaluateRrsGiveWayAllModes) {
+    window.FleetHub.evaluateRrsGiveWayAllModes(s.lat, s.lon, s.hdg, liveTwd, beatAngle);
+  }
+
   if (s.mode === 0) {
     // MANUAL MODE: Keys slew rudder; releasing holds position; weather helm rounds bow into wind
     s.rudTrimIntegral = 0;
@@ -1581,7 +1898,14 @@ const portGybeGround = polarOpt.stbdTackGybeGround;
     if (steerInput !== 0) {
       s.targetHdg = (s.targetHdg + steerInput * 4.5 + 360) % 360;
     }
-    const hdgErr = ((s.targetHdg - s.hdg + 540) % 360) - 180;
+    let hdgErr = ((s.targetHdg - s.hdg + 540) % 360) - 180;
+    if (window.PRESTART_AI && window.PRESTART_AI.forceDownwindTurn) {
+      const curRelW = ((s.hdg - liveTwd + 540) % 360) - 180;
+      const tgtRelW = ((s.targetHdg - liveTwd + 540) % 360) - 180;
+      if (curRelW * tgtRelW < 0) {
+        hdgErr = curRelW >= 0 ? Math.abs(hdgErr) : -Math.abs(hdgErr);
+      }
+    }
     s.rudTrimIntegral = Math.max(-420, Math.min(420, s.rudTrimIntegral + hdgErr * 4.0));
     const ffPwm = (-weatherHelmRate / 6.5) * 500;
     const cmdPwm = 1500 + ffPwm + hdgErr * 22 + s.rudTrimIntegral;
@@ -1597,21 +1921,29 @@ const portGybeGround = polarOpt.stbdTackGybeGround;
       rudderRate = ((s.rudOut - 1500) / 500) * 6.5;
       s.hdg = (s.hdg + rudderRate + weatherHelmRate + 360) % 360;
       s.targetHdg = s.hdg;
-
-      const boatRelWind = ((s.hdg - liveTwd + 540) % 360) - 180;
-      const newSide = boatRelWind >= 0 ? 1 : -1;
-      if (newSide !== s.lastTackSide && Math.abs(boatRelWind) > 15 && Math.abs(boatRelWind) < 165) {
-        if (inUpwindZone || inDownwindZone) {
-          s.lastTackSide = newSide;
-          s.callout = inUpwindZone ? "Tack" : "Gybe";
-        }
+      const curRelWind = ((s.hdg - liveTwd + 540) % 360) - 180;
+      if (Math.abs(curRelWind) > 8) {
+        s.lastTackSide = curRelWind >= 0 ? 1 : -1;
       }
+
+
     } else {
-      if (inUpwindZone) {
-        if (s.lastTackSide === 1 && relWindToWp < -portBeatGround * 0.95) {
+      const prestartHdg = (window.FleetHub && window.FleetHub.computePrestartAutoHeading)
+        ? window.FleetHub.computePrestartAutoHeading(s.lat, s.lon, liveTwd, liveTws, beatAngle, gybeAngle, s.sog)
+        : null;
+      const raceNav = (prestartHdg === null && window.FleetHub && window.FleetHub.computeRegattaRaceAutoHeading)
+        ? window.FleetHub.computeRegattaRaceAutoHeading(s.lat, s.lon, liveTwd, liveTws, beatAngle, gybeAngle, s.lastTackSide)
+        : null;
+      if (prestartHdg !== null) {
+        s.targetHdg = prestartHdg;
+      } else if (raceNav !== null) {
+        s.lastTackSide = raceNav.tackSide;
+        s.targetHdg = raceNav.hdg;
+      } else if (inUpwindZone) {
+        if (s.lastTackSide === 1 && relWindToWp < -portBeatGround * 0.96) {
           s.lastTackSide = -1;
           s.callout = "Tack";
-        } else if (s.lastTackSide === -1 && relWindToWp > stbdBeatGround * 0.95) {
+        } else if (s.lastTackSide === -1 && relWindToWp > stbdBeatGround * 0.96) {
           s.lastTackSide = 1;
           s.callout = "Tack";
         }
@@ -1637,8 +1969,17 @@ const portGybeGround = polarOpt.stbdTackGybeGround;
         s.targetHdg = (nav.brg - curCrab + 360) % 360;
       }
 
-      const hdgErr = ((s.targetHdg - s.hdg + 540) % 360) - 180;
-      s.rudTrimIntegral = Math.max(-420, Math.min(420, s.rudTrimIntegral + hdgErr * 4.0));
+      let hdgErr = ((s.targetHdg - s.hdg + 540) % 360) - 180;
+      if (window.PRESTART_AI && window.PRESTART_AI.forceDownwindTurn) {
+        const curRelW = ((s.hdg - liveTwd + 540) % 360) - 180;
+        const tgtRelW = ((s.targetHdg - liveTwd + 540) % 360) - 180;
+        // If current and target are on opposite sides of the wind, force turn through 180° (gybe) instead of 0° (tack)
+        if (curRelW * tgtRelW < 0 && Math.abs(curRelW) > 25) {
+          hdgErr = curRelW > 0 ? Math.abs(hdgErr) : -Math.abs(hdgErr);
+        }
+      }
+      if (Math.abs(hdgErr) > 18) s.rudTrimIntegral = 0;
+    s.rudTrimIntegral = Math.max(-280, Math.min(280, s.rudTrimIntegral + hdgErr * 2.5));
       const ffPwm = (-weatherHelmRate / 6.5) * 500;
       const cmdPwm = 1500 + ffPwm + hdgErr * 22 + s.rudTrimIntegral;
       s.rudOut = Math.max(1000, Math.min(2000, Math.round(cmdPwm)));
@@ -1648,6 +1989,22 @@ const portGybeGround = polarOpt.stbdTackGybeGround;
   }
 
   const twaSigned = ((liveTwd - s.hdg + 540) % 360) - 180;
+  // Unified physical Tack/Gybe detector across MANUAL, HEADING, AUTO & Pre-Start modes
+  if (Math.abs(twaSigned) > 6 && Math.abs(twaSigned) < 174) {
+    const currWindSide = twaSigned > 0 ? 1 : -1;
+    if (s.prevPhysicalWindSide === undefined) {
+      s.prevPhysicalWindSide = currWindSide;
+    } else if (currWindSide !== s.prevPhysicalWindSide) {
+      s.prevPhysicalWindSide = currWindSide;
+      const nowCallMs = Date.now();
+      if (!s.lastManeuverCallMs || (nowCallMs - s.lastManeuverCallMs) > 1500) {
+        s.lastManeuverCallMs = nowCallMs;
+        if (!s.callout) {
+          s.callout = Math.abs(twaSigned) < 90 ? "Tack" : "Gybe";
+        }
+      }
+    }
+  }
   const twaRad = twaSigned * Math.PI / 180;
   const wx = liveTws * Math.cos(twaRad) + s.stw, wy = liveTws * Math.sin(twaRad);
   const aws = Math.hypot(wx, wy);
@@ -1871,6 +2228,11 @@ function renderPolarChart() {
 
 
 
+window.isEventWaypointsLocked = function() {
+  const selVal = document.getElementById('fh-active-select')?.value;
+  return Boolean(selVal || (window.REGATTA_STATE && (window.REGATTA_STATE.active || window.REGATTA_STATE.groupId)));
+};
+
 function getWaypoints() {
   return [0, 1, 2].map(i => ({
     lat: parseFloat(document.getElementById('wp' + i + '_lat').value) || 0,
@@ -1878,7 +2240,11 @@ function getWaypoints() {
   }));
 }
 
-function setWaypointCoord(idx, lat, lon) {
+function setWaypointCoord(idx, lat, lon, fromUser = false) {
+  if (fromUser && window.isEventWaypointsLocked && window.isEventWaypointsLocked()) {
+    if (typeof showToast === 'function') showToast('Waypoints are locked during an active event');
+    return;
+  }
   document.getElementById('wp' + idx + '_lat').value = lat.toFixed(6);
   document.getElementById('wp' + idx + '_lon').value = lon.toFixed(6);
   window.DEMO_SIM.settings.wp.splice(idx, 1, { lat, lon });
@@ -1917,12 +2283,24 @@ function snapActiveWpToBoat() {
 setWaypointCoord(activeWpIdx, liveGps.lat, liveGps.lon);
 showToast('Waypoint ' + (activeWpIdx + 1) + ' moved to boat');
 }
+let followBoatMode = true;
+
+function setFollowBoat(on) {
+  followBoatMode = Boolean(on);
+  const btn = document.getElementById('btnCenterBoat');
+  if (btn) btn.classList.toggle('active', followBoatMode);
+}
+
 function centerOnBoat() {
-if (lmapReady && lmap && seaViewEnabled) {
-lmap.setView(Array.of(liveGps.lat, liveGps.lon), 16);
+  setFollowBoat(true);
+  if (typeof panOffsetX !== 'undefined') panOffsetX = 0;
+  if (typeof panOffsetY !== 'undefined') panOffsetY = 0;
+  if (typeof lmap !== 'undefined' && lmap && typeof liveGps !== 'undefined') {
+    lmap.setView([liveGps.lat, liveGps.lon], lmap.getZoom(), { animate: true });
+  }
+  if (typeof renderPlotter === 'function') renderPlotter();
 }
-renderPlotter();
-}
+
 function toggleSeaLayer() {
 seaViewEnabled = !seaViewEnabled;
 const btn = document.getElementById('btnToggleMap');
@@ -2162,6 +2540,7 @@ function initSeaMap() {
   document.getElementById('btnToggleMap').classList.add('active');
 
   lmap = L.map('gmapContainer', { zoomControl: true }).setView(center, 15);
+  lmap.on('dragstart', () => { setFollowBoat(false); });
 
   const slash = String.fromCharCode(47);
  const satTileUrl = 'https:' + slash + slash + 'server.arcgisonline.com' + slash + 'ArcGIS' + slash + 'rest' + slash + 'services' + slash + 'World_Street_Map' + slash + 'MapServer' + slash + 'tile' + slash + '{z}' + slash + '{y}' + slash + '{x}';
@@ -2178,6 +2557,10 @@ function initSeaMap() {
   }).addTo(lmap);
 
   lmap.on('click', (e) => {
+    if (window.isEventWaypointsLocked && window.isEventWaypointsLocked()) {
+      if (typeof showToast === 'function') showToast('Waypoints are locked during an active event');
+      return;
+    }
     setWaypointCoord(activeWpIdx, e.latlng.lat, e.latlng.lng);
     showToast('WP ' + (activeWpIdx + 1) + ' updated');
   });
@@ -2272,6 +2655,12 @@ function initSeaMap() {
     interactive: false,
     zIndexOffset: 950
   }).addTo(lmap);
+  lCogArrow.bindTooltip('0.0 kt', {
+    permanent: true,
+    direction: 'right',
+    offset: Array.of(8, 0),
+    className: 'sog-vec-tooltip'
+  });
 
   lDriftLine = L.polyline(Array.of(), {
     color: '#4DA3FF',
@@ -2295,6 +2684,7 @@ function initSeaMap() {
 
   lAisLayerGroup = L.layerGroup().addTo(lmap);
   window.lFleetLayerGroup = L.layerGroup().addTo(lmap);
+  window.lRegattaLayerGroup = L.layerGroup().addTo(lmap);
 
 
   lmapReady = true;
@@ -2522,10 +2912,22 @@ function renderPlotter() {
 
   // 1. LEAFLET SEA VIEW SECTION
   if (lmapReady && lmap && seaViewEnabled) {
+    const ownColor = (typeof FleetHub !== 'undefined' && FleetHub.getActiveBoatColor) ? FleetHub.getActiveBoatColor() : '#34C759';
     const boatPos = Array.of(bLat, bLon);
-    lBoatMarker.setLatLng(boatPos);
+    const hideOwnForSpec = window.isMatchRaceSpectator && window.isMatchRaceSpectator();
+    if (lBoatMarker) {
+      lBoatMarker.setOpacity(hideOwnForSpec ? 0 : 1);
+      lBoatMarker.setLatLng(boatPos);
+    }
+    if (followBoatMode && lmap) {
+      lmap.panTo(boatPos, { animate: false });
+    }
     const boatSvg = document.getElementById('lBoatSvg');
-    if (boatSvg) boatSvg.style.transform = 'rotate(' + hdgDeg + 'deg)';
+    if (boatSvg) {
+      boatSvg.style.transform = 'rotate(' + hdgDeg + 'deg)';
+      const poly = boatSvg.querySelector('polygon');
+      if (poly) poly.setAttribute('fill', ownColor);
+    }
 
     const path = Array.of(boatPos);
     wps.forEach((wp, i) => {
@@ -2544,6 +2946,7 @@ function renderPlotter() {
     }
 
     if (typeof lHeadingLine !== 'undefined' && lHeadingLine) {
+      lHeadingLine.setStyle({ color: ownColor });
       lHeadingLine.setLatLngs(Array.of(boatPos, Array.of(hdgEndLat, hdgEndLon)));
     }
 
@@ -2572,6 +2975,10 @@ function renderPlotter() {
       lCogArrow.setLatLng(projPos);
       const arrowSvg = document.getElementById('lCogArrowSvg');
       if (arrowSvg) arrowSvg.style.transform = 'rotate(' + cogDeg + 'deg)';
+      const sogTxt = Number(liveState.sog || 0).toFixed(1) + ' kt';
+      if (lCogArrow.getTooltip() && lCogArrow.getTooltip().getContent() !== sogTxt) {
+        lCogArrow.setTooltipContent(sogTxt);
+      }
     }
 
     const driftPos = Array.of(driftProjLat, driftProjLon);
@@ -2643,9 +3050,10 @@ function renderPlotter() {
         if (!b.lat || !b.lon) return;
         const pPos = Array.of(b.lat, b.lon);
         const pHdg = b.hdg || 0;
+        const pColor = b.hullColor || '#00C7BE';
         const peerIcon = L.divIcon({
           className: 'fleet-peer-icon',
-          html: '<svg width="24" height="24" viewBox="-12 -12 24 24" style="transform: rotate(' + pHdg + 'deg);"><polygon points="0,-11 7,9 0,5 -7,9" fill="#00C7BE" stroke="#FFD60A" stroke-width="1.6"/></svg>',
+          html: '<svg width="24" height="24" viewBox="-12 -12 24 24" style="transform: rotate(' + pHdg + 'deg);"><polygon points="0,-11 7,9 0,5 -7,9" fill="' + pColor + '" stroke="#FFFFFF" stroke-width="1.6"/></svg>',
           iconSize: Array.of(24, 24),
           iconAnchor: Array.of(12, 12)
         });
@@ -2661,7 +3069,7 @@ function renderPlotter() {
           const endLat = b.lat + (Math.cos(pRad) * pMpm) / mPerDegLat;
           const endLon = b.lon + (Math.sin(pRad) * pMpm) / (111320 * Math.cos(b.lat * Math.PI / 180));
           L.polyline(Array.of(pPos, Array.of(endLat, endLon)), {
-            color: '#00C7BE',
+            color: pColor,
             weight: 2,
             dashArray: '3, 3',
             opacity: 0.9,
@@ -2669,6 +3077,49 @@ function renderPlotter() {
           }).addTo(window.lFleetLayerGroup);
         }
       });
+    }
+
+    if (window.lRegattaLayerGroup) {
+      window.lRegattaLayerGroup.clearLayers();
+      const geo = (typeof FleetHub !== 'undefined' && FleetHub.getCourseGeometry) ? FleetHub.getCourseGeometry() : null;
+      if (geo) {
+        const wp1Pos = [geo.wp1.lat, geo.wp1.lon];
+        const shipPos = [geo.raceShipLatLon.lat, geo.raceShipLatLon.lon];
+
+        L.polyline([wp1Pos, shipPos], {
+          color: '#FFD60A',
+          weight: 3.5,
+          dashArray: '6, 4',
+          interactive: false
+        }).addTo(window.lRegattaLayerGroup);
+
+        const shipAngle = (Math.atan2(geo.u12.x, geo.u12.y) * 180 / Math.PI + 360) % 360;
+        const rcShipIcon = L.divIcon({
+          className: 'rc-ship-icon',
+          html: '<svg width="28" height="28" viewBox="-14 -14 28 28" style="transform: rotate(' + shipAngle + 'deg);"><rect x="-6" y="-11" width="12" height="22" rx="3" fill="#FF9500" stroke="#FFFFFF" stroke-width="1.6"/><polygon points="0,-13 5,-8 -5,-8" fill="#FFD60A"/></svg>',
+          iconSize: Array.of(28, 28),
+          iconAnchor: [14, 14]
+        });
+        L.marker(shipPos, { icon: rcShipIcon, zIndexOffset: 980 })
+          .bindTooltip('RACE SHIP (START/FINISH)', { permanent: false, direction: 'top' })
+          .addTo(window.lRegattaLayerGroup);
+
+        [
+          { wp: geo.wp1, bis: geo.bisWp1 },
+          { wp: geo.wp2, bis: geo.bisWp2 },
+          { wp: geo.wp3, bis: geo.bisWp3 }
+        ].forEach(item => {
+          const endLat = item.wp.lat + (item.bis.y * 28) / geo.mLat;
+          const endLon = item.wp.lon + (item.bis.x * 28) / geo.mLon;
+          L.polyline([[item.wp.lat, item.wp.lon], [endLat, endLon]], {
+            color: '#FFFFFF',
+            weight: 1.5,
+            dashArray: '2, 5',
+            opacity: 0.85,
+            interactive: false
+          }).addTo(window.lRegattaLayerGroup);
+        });
+      }
     }
 
     return;
@@ -2712,8 +3163,9 @@ ctx.lineTo(cx, cy);
 ctx.stroke();
 ctx.restore();
 }
+const ownHdgCanvasColor = (typeof FleetHub !== 'undefined' && FleetHub.getActiveBoatColor) ? FleetHub.getActiveBoatColor() : '#34C759';
 ctx.save();
-ctx.strokeStyle = '#34C759';
+ctx.strokeStyle = ownHdgCanvasColor;
 ctx.lineWidth = 1.5;
 ctx.setLineDash(Array.of(2, 5));
 ctx.beginPath();
@@ -2757,6 +3209,58 @@ ctx.strokeStyle = '#00C7BE'; ctx.lineWidth = 2; ctx.setLineDash(Array.of(6, 5));
 ctx.beginPath(); ctx.moveTo(cx, cy);
 wps.forEach(wp => { if (wp.lat !== 0 || wp.lon !== 0) ctx.lineTo(cx + (wp.lon - bLon) * mPerDegLonBoat * scale, cy - (wp.lat - bLat) * mPerDegLat * scale); });
 ctx.stroke(); ctx.setLineDash(Array.of());
+
+const cGeo = (typeof FleetHub !== 'undefined' && FleetHub.getCourseGeometry) ? FleetHub.getCourseGeometry() : null;
+if (cGeo) {
+  const w1x = cx + (cGeo.wp1.lon - bLon) * mPerDegLonBoat * scale;
+  const w1y = cy - (cGeo.wp1.lat - bLat) * mPerDegLat * scale;
+  const sx = cx + (cGeo.raceShipLatLon.lon - bLon) * mPerDegLonBoat * scale;
+  const sy = cy - (cGeo.raceShipLatLon.lat - bLat) * mPerDegLat * scale;
+
+  ctx.save();
+  ctx.strokeStyle = '#FFD60A';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  ctx.moveTo(w1x, w1y);
+  ctx.lineTo(sx, sy);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.rotate(Math.atan2(cGeo.u12.x, cGeo.u12.y));
+  ctx.fillStyle = '#FF9500';
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 1.4;
+  ctx.fillRect(-5, -9, 10, 18);
+  ctx.strokeRect(-5, -9, 10, 18);
+  ctx.restore();
+  ctx.fillStyle = '#FFD60A';
+  ctx.font = 'bold 9px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('RC SHIP', sx + 8, sy + 3);
+
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.lineWidth = 1.4;
+  ctx.setLineDash([2, 5]);
+  [
+    { wp: cGeo.wp1, bis: cGeo.bisWp1 },
+    { wp: cGeo.wp2, bis: cGeo.bisWp2 },
+    { wp: cGeo.wp3, bis: cGeo.bisWp3 }
+  ].forEach(item => {
+    const mx = cx + (item.wp.lon - bLon) * mPerDegLonBoat * scale;
+    const my = cy - (item.wp.lat - bLat) * mPerDegLat * scale;
+    const ex = mx + item.bis.x * 28 * scale;
+    const ey = my - item.bis.y * 28 * scale;
+    ctx.beginPath();
+    ctx.moveTo(mx, my);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+  });
+  ctx.restore();
+}
 wps.forEach((wp, i) => {
 if (wp.lat === 0 && wp.lon === 0) return;
 const wx = cx + (wp.lon - bLon) * mPerDegLonBoat * scale, wy = cy - (wp.lat - bLat) * mPerDegLat * scale;
@@ -2807,6 +3311,19 @@ ctx.lineTo(0, 2);
 ctx.lineTo(-5, 5);
 ctx.closePath();
 ctx.fill();
+ctx.restore();
+ctx.save();
+ctx.font = 'bold 10px sans-serif';
+ctx.textAlign = 'left';
+const sogCanvasLabel = Number(liveState.sog || 0).toFixed(1) + ' kt';
+const lblW = ctx.measureText(sogCanvasLabel).width + 8;
+ctx.fillStyle = 'rgba(11, 17, 24, 0.82)';
+ctx.fillRect(vx + 8, vy - 8, lblW, 15);
+ctx.strokeStyle = '#FF9500';
+ctx.lineWidth = 1;
+ctx.strokeRect(vx + 8, vy - 8, lblW, 15);
+ctx.fillStyle = '#FF9500';
+ctx.fillText(sogCanvasLabel, vx + 12, vy + 3);
 ctx.restore();
 // Render AIS Traffic Overlay + CPA Intercept Bridges on Offline Canvas
 if (typeof aisEnabled !== 'undefined' && aisEnabled && Array.isArray(aisTargets)) {
@@ -2865,12 +3382,13 @@ offlinePeers.forEach(b => {
   const fx = cx + (b.lon - bLon) * mPerDegLonBoat * scale;
   const fy = cy - (b.lat - bLat) * mPerDegLat * scale;
   if (Math.abs(fx - cx) > w || Math.abs(fy - cy) > h) return;
+  const pColor = b.hullColor || '#00C7BE';
 
   if ((b.sog || 0) > 0.2) {
     const pMpm = b.sog * 0.514444 * 60;
     const pRad = (b.hdg || 0) * Math.PI / 180;
     ctx.save();
-    ctx.strokeStyle = '#00C7BE';
+    ctx.strokeStyle = pColor;
     ctx.lineWidth = 1.6;
     ctx.setLineDash(Array.of(3, 3));
     ctx.beginPath();
@@ -2883,8 +3401,8 @@ offlinePeers.forEach(b => {
   ctx.save();
   ctx.translate(fx, fy);
   ctx.rotate((b.hdg || 0) * Math.PI / 180);
-  ctx.fillStyle = '#00C7BE';
-  ctx.strokeStyle = '#FFD60A';
+  ctx.fillStyle = pColor;
+  ctx.strokeStyle = '#FFFFFF';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(0, -10); ctx.lineTo(6.5, 8); ctx.lineTo(0, 4.5); ctx.lineTo(-6.5, 8);
@@ -2893,17 +3411,20 @@ offlinePeers.forEach(b => {
   ctx.stroke();
   ctx.restore();
 
-  ctx.fillStyle = '#FFD60A';
+  ctx.fillStyle = pColor;
   ctx.font = 'bold 10px sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText((b.boatName || 'Peer') + ' ' + Number(b.sog || 0).toFixed(1) + 'kt', fx + 9, fy + 3);
 });
 
-// Draw green boat hull (HDG)
+// Draw own boat hull (HDG) using active boat color (hidden if spectating a Match Race)
+if (!(window.isMatchRaceSpectator && window.isMatchRaceSpectator())) {
+const ownCanvasColor = (typeof FleetHub !== 'undefined' && FleetHub.getActiveBoatColor) ? FleetHub.getActiveBoatColor() : '#34C759';
 ctx.save(); ctx.translate(cx, cy); ctx.rotate(hdgRad);
-ctx.fillStyle = '#34C759'; ctx.strokeStyle = '#FFF'; ctx.lineWidth = 1.5;
+ctx.fillStyle = ownCanvasColor; ctx.strokeStyle = '#FFF'; ctx.lineWidth = 1.5;
 ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(8, 10); ctx.lineTo(0, 6); ctx.lineTo(-8, 10); ctx.closePath();
 ctx.fill(); ctx.stroke(); ctx.restore();
+}
 canvas.onclick = (ev) => {
 const r = canvas.getBoundingClientRect();
 const dx = (ev.clientX - r.left - cx) / scale, dy = -(ev.clientY - r.top - cy) / scale;
@@ -2916,10 +3437,14 @@ function setMode(m) {
   window.DEMO_SIM.mode = m;
   if (m === 1) window.DEMO_SIM.targetHdg = window.DEMO_SIM.hdg;
   Array.of('btnManual', 'btnHeading', 'btnAuto').forEach((id, idx) => {
-    document.getElementById(id).classList.toggle('active', idx === m);
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('active', idx === m);
   });
   const wpSel = document.getElementById('wpModeSelect');
-  if (wpSel) wpSel.value = String(m);
+  if (wpSel) {
+    wpSel.value = String(m);
+    wpSel.blur();
+  }
   if (!isStandaloneSim) {
     fetch('/api/mode?val=' + m, { method: 'POST' }).catch(() => {});
   }
@@ -2939,11 +3464,17 @@ function toggleTrain() {
 
 
 function speakCallout(text) {
-if (!document.getElementById('audioCallouts').checked || !('speechSynthesis' in window) || text === lastCallout) return;
-lastCallout = text;
-const u = new SpeechSynthesisUtterance(text); u.rate = 1.05;
-window.speechSynthesis.speak(u);
-setTimeout(() => { if (lastCallout === text) lastCallout = ""; }, 2500);
+  if (!document.getElementById('audioCallouts')?.checked || !('speechSynthesis' in window)) return;
+  try {
+    if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+    if (window.speechSynthesis.speaking) window.speechSynthesis.cancel();
+    setTimeout(() => {
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.rate = 1.05;
+      utter.pitch = 1.0;
+      window.speechSynthesis.speak(utter);
+    }, 30);
+  } catch (_) {}
 }
 function playVarioBeep(stwKts) {
 if (!document.getElementById('audioVario').checked) return;
@@ -3240,6 +3771,7 @@ if (aisEnabled) fetchLiveAisTargets();
 setInterval(fetchLiveAisTargets, 15000);
 
 async function tickLoop() {
+  if (!isStandaloneSim && !hostCheckDone) return;
   let s = null;
 
   if (typeof isStandaloneSim !== 'undefined' && isStandaloneSim) {
@@ -3317,6 +3849,9 @@ async function tickLoop() {
     updateMapWindHud(s.twd || 0, s.tws || 0);
   }
 
+  if (typeof FleetHub !== 'undefined' && FleetHub.updateRaceClock) {
+    FleetHub.updateRaceClock();
+  }
   if (document.getElementById('view-waypoints').classList.contains('active')) {
     renderPlotter();
   }
@@ -3354,12 +3889,1188 @@ const FleetHub = (() => {
   let miniMarker = null;
   let myBoats = [];
   let ws = null, syncActive = false, syncTimer = null, lkRoom = null, peers = {};
+  let raceAudioEnabled = safeStorage.get('rc_race_audio') !== 'false';
+  let lastHornKey = '';
+
+  function playRaceHorn(freq = 440, durationSec = 1.1, isHorn = true) {
+    if (!raceAudioEnabled) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const osc2 = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = isHorn ? 'sawtooth' : 'sine';
+      osc2.type = isHorn ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      osc2.frequency.setValueAtTime(isHorn ? freq * 0.5 : freq, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(isHorn ? 0.22 : 0.16, now + 0.03);
+      gain.gain.setValueAtTime(isHorn ? 0.20 : 0.14, now + Math.max(0.05, durationSec - 0.06));
+      gain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
+      osc.connect(gain);
+      if (isHorn) osc2.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      if (isHorn) osc2.start(now);
+      osc.stop(now + durationSec + 0.02);
+      if (isHorn) osc2.stop(now + durationSec + 0.02);
+    } catch (_) {}
+  }
+
+  function toggleRaceAudio() {
+    raceAudioEnabled = !raceAudioEnabled;
+    safeStorage.set('rc_race_audio', raceAudioEnabled ? 'true' : 'false');
+    const btn = document.getElementById('rcAudioBtn');
+    if (btn) btn.textContent = raceAudioEnabled ? 'Horn: ON' : 'Horn: OFF';
+    if (raceAudioEnabled) playRaceHorn(440, 0.45, true);
+  }
+
+  function fmtRaceDuration(totalSec) {
+    const t = Math.max(0, Math.floor(totalSec));
+    const hrs = Math.floor(t / 3600);
+    const mins = Math.floor((t % 3600) / 60);
+    const secs = t % 60;
+    const pad = n => String(n).padStart(2, '0');
+    return hrs > 0 ? (hrs + ':' + pad(mins) + ':' + pad(secs)) : (pad(mins) + ':' + pad(secs));
+  }
+
+  window.REGATTA_STATE = {
+    active: false,
+    groupId: '',
+    legIndex: 0,
+    finished: false,
+    finishTimeSec: 0,
+    spawnedForGroup: '',
+    prevSideSign: null
+  };
+
+  // ==================== PRE-START TACTICAL AI & RRS RIGHT-OF-WAY ====================
+  window.PRESTART_AI = {
+    ocs: false, phase: 'IDLE', patrolDir: 1,
+    forceDownwindTurn: false, finalCommitted: false, finalTack: 1
+  };
+
+  function computePrestartAutoHeading(bLat, bLon, liveTwd, liveTws, beatAngle, gybeAngle, currentSog) {
+    window.PRESTART_AI.forceDownwindTurn = false;
+    const g = activeGroupsCache.find(x => x.id === cfg.activeGroupId);
+    if (!g || !g.start_time) return null;
+
+    const mrInfoPre = (g.group_type === 'match_race') ? getActiveMatchInfo(g) : null;
+    const effStartPre = (mrInfoPre && mrInfoPre.match && mrInfoPre.match.matchStartTime) ? mrInfoPre.match.matchStartTime : g.start_time;
+    const secToStart = (new Date(effStartPre).getTime() - Date.now()) / 1000;
+    const isPrestartWindow = (secToStart > 0 && secToStart <= 300);
+    const needsStartCross = (secToStart <= 0 && window.REGATTA_STATE && window.REGATTA_STATE.legIndex === 0 && !window.REGATTA_STATE.finished);
+    if (!isPrestartWindow && !needsStartCross) {
+      window.PRESTART_AI.finalCommitted = false;
+      return null;
+    }
+
+    const geo = getCourseGeometry();
+    if (!geo) return null;
+
+    const bx = (bLon - geo.wp1.lon) * geo.mLon;
+    const by = (bLat - geo.wp1.lat) * geo.mLat;
+    const alongLine = (bx - geo.p1.x) * geo.u12.x + (by - geo.p1.y) * geo.u12.y;
+    const outLine = (bx - geo.p1.x) * geo.startOutDir.x + (by - geo.p1.y) * geo.startOutDir.y;
+    const distFromStart = Math.hypot(alongLine, Math.max(0, Math.min(20, outLine)) - outLine);
+
+    const curGrpPre = activeGroupsCache.find(x => x.id === cfg.activeGroupId);
+    if (curGrpPre && curGrpPre.group_type === 'match_race' && window.PRESTART_AI && !window.PRESTART_AI.mrEnteredPrestart) {
+      window.PRESTART_AI.ocs = false;
+      if (alongLine < -2.0) {
+        window.PRESTART_AI.mrEnteredPrestart = true;
+        window.PRESTART_AI.phase = 'DIAL_UP';
+        if (typeof showToast === 'function') showToast('Entered pre-start area');
+      } else {
+        window.PRESTART_AI.phase = 'MATCH_ENTRY';
+        const entryX = geo.p1.x + geo.startOutDir.x * 10.0 - geo.u12.x * 14.0;
+        const entryY = geo.p1.y + geo.startOutDir.y * 10.0 - geo.u12.y * 14.0;
+        const entryBrg = (Math.atan2(entryX - bx, entryY - by) * 180 / Math.PI + 360) % 360;
+        return applyRrsCollisionAvoidance(bx, by, entryBrg, liveTwd, beatAngle, geo, false);
+      }
+    }
+
+    const activeGrpChk = activeGroupsCache.find(x => x.id === cfg.activeGroupId);
+    const blockMrPreEntryOcs = Boolean(activeGrpChk && activeGrpChk.group_type === 'match_race' && window.PRESTART_AI && !window.PRESTART_AI.mrEnteredPrestart);
+    const mrSpawned = Boolean(window.REGATTA_STATE && String(window.REGATTA_STATE.spawnedForGroup || '').startsWith(cfg.activeGroupId + ':'));
+    if (blockMrPreEntryOcs && mrSpawned && alongLine < -3.0 && alongLine > -60.0) {
+      window.PRESTART_AI.mrEnteredPrestart = true;
+      window.PRESTART_AI.ocs = false;
+      window.PRESTART_AI.phase = 'DIAL_UP';
+      if (typeof showToast === 'function') showToast('Entered pre-start area');
+    }
+    if (!blockMrPreEntryOcs && secToStart > 0 && alongLine > 0.5 && outLine >= -8 && outLine <= 28) {
+      if (!window.PRESTART_AI.ocs) {
+        window.PRESTART_AI.ocs = true;
+        window.REGATTA_STATE.ocsCount = (window.REGATTA_STATE.ocsCount || 0) + 1;
+        window.PRESTART_AI.finalCommitted = false;
+        if (typeof speakCallout === 'function') speakCallout('Over early, go around');
+        if (typeof showToast === 'function') showToast('OCS! Over early — going around Race Ship');
+      }
+    } else if (alongLine < -10.0 && outLine >= -2 && outLine <= 22 && window.PRESTART_AI.ocs) {
+      window.PRESTART_AI.ocs = false;
+      window.REGATTA_STATE.prevSideSign = alongLine;
+      if (typeof showToast === 'function') showToast('Cleared start line — ready to start');
+    }
+
+    const stbdTackHdg = (liveTwd + beatAngle + 360) % 360;
+    const portTackHdg = (liveTwd - beatAngle + 360) % 360;
+    const stbdVec = { x: Math.sin(stbdTackHdg * Math.PI / 180), y: Math.cos(stbdTackHdg * Math.PI / 180) };
+    const portVec = { x: Math.sin(portTackHdg * Math.PI / 180), y: Math.cos(portTackHdg * Math.PI / 180) };
+    const stbdCrossRate = stbdVec.x * geo.u12.x + stbdVec.y * geo.u12.y;
+    const portCrossRate = portVec.x * geo.u12.x + portVec.y * geo.u12.y;
+    const stbdLateralRate = stbdVec.x * geo.startOutDir.x + stbdVec.y * geo.startOutDir.y;
+
+    const aimOut = 10.0;
+    const setupOut = stbdLateralRate >= 0 ? -4.0 : 24.0;
+    const aimX = geo.p1.x + geo.startOutDir.x * aimOut;
+    const aimY = geo.p1.y + geo.startOutDir.y * aimOut;
+
+    const effSpdMs = Math.max(0.75, Math.min(1.3, (currentSog || 1.8) * 0.514444));
+    const directBrg = (Math.atan2(aimX - bx, aimY - by) * 180 / Math.PI + 360) % 360;
+    const relDirectWind = ((directBrg - liveTwd + 540) % 360) - 180;
+    const isUpwindStart = Math.abs(relDirectWind) < beatAngle + 8;
+    const distToAim = Math.hypot(aimX - bx, aimY - by);
+    const effectiveDist = isUpwindStart ? (distToAim / Math.max(0.50, Math.cos(beatAngle * Math.PI / 180))) : distToAim;
+    const burnTimeSec = (effectiveDist / effSpdMs) + 28.0;
+
+    let targetX = aimX - geo.u12.x * 48, targetY = aimY - geo.u12.y * 48;
+    let isFinalRun = false;
+
+    if (window.PRESTART_AI.ocs) {
+      window.PRESTART_AI.forceDownwindTurn = true;
+      if (alongLine > -4.0 && outLine < 26.0) {
+        window.PRESTART_AI.phase = 'OCS ROUNDING SHIP';
+        targetX = geo.p1.x + geo.startOutDir.x * 32 + geo.u12.x * Math.max(2.0, alongLine);
+        targetY = geo.p1.y + geo.startOutDir.y * 32 + geo.u12.y * Math.max(2.0, alongLine);
+      } else {
+        window.PRESTART_AI.phase = 'OCS RETURNING';
+        targetX = geo.p1.x + geo.startOutDir.x * 16 - geo.u12.x * 24;
+        targetY = geo.p1.y + geo.startOutDir.y * 16 - geo.u12.y * 24;
+      }
+    } else if (window.PRESTART_AI.finalCommitted || (secToStart <= burnTimeSec && alongLine <= -5.0)) {
+      window.PRESTART_AI.finalCommitted = true;
+      isFinalRun = true;
+      targetX = aimX + geo.u12.x * 22;
+      targetY = aimY + geo.u12.y * 22;
+    } else if (alongLine > -26.0) {
+      window.PRESTART_AI.forceDownwindTurn = true;
+      window.PRESTART_AI.phase = 'LINE GUARD (BEAR AWAY)';
+      targetX = geo.p1.x + geo.startOutDir.x * setupOut - geo.u12.x * 58;
+      targetY = geo.p1.y + geo.startOutDir.y * setupOut - geo.u12.y * 58;
+    } else if (distFromStart > 90 || alongLine < -85) {
+      window.PRESTART_AI.phase = 'HOLD <100m BOX';
+      targetX = geo.p1.x + geo.startOutDir.x * setupOut - geo.u12.x * 48;
+      targetY = geo.p1.y + geo.startOutDir.y * setupOut - geo.u12.y * 48;
+    } else {
+      window.PRESTART_AI.forceDownwindTurn = true;
+      window.PRESTART_AI.phase = 'PRE-START PATROL';
+      if (secToStart <= burnTimeSec + 45.0) {
+        // Stage on the Starboard-tack layline side (setupOut) 42m behind line so final run crosses on Starboard tack!
+        window.PRESTART_AI.phase = 'STAGING (STBD ENTRY)';
+        window.PRESTART_AI.finalTack = 1;
+        targetX = geo.p1.x + geo.startOutDir.x * setupOut - geo.u12.x * 42.0;
+        targetY = geo.p1.y + geo.startOutDir.y * setupOut - geo.u12.y * 42.0;
+      } else {
+        const bAX = geo.p1.x + geo.startOutDir.x * 22.0 - geo.u12.x * 48.0;
+        const bAY = geo.p1.y + geo.startOutDir.y * 22.0 - geo.u12.y * 48.0;
+        const bBX = geo.p1.x + geo.startOutDir.x * (-2.0) - geo.u12.x * 48.0;
+        const bBY = geo.p1.y + geo.startOutDir.y * (-2.0) - geo.u12.y * 48.0;
+        if (window.PRESTART_AI.patrolDir === 1 && (Math.hypot(bAX - bx, bAY - by) < 9.0 || outLine >= 22.0)) window.PRESTART_AI.patrolDir = -1;
+        else if (window.PRESTART_AI.patrolDir === -1 && (Math.hypot(bBX - bx, bBY - by) < 9.0 || outLine <= -2.0)) window.PRESTART_AI.patrolDir = 1;
+        targetX = window.PRESTART_AI.patrolDir === 1 ? bAX : bBX;
+        targetY = window.PRESTART_AI.patrolDir === 1 ? bAY : bBY;
+      }
+    }
+
+    let desiredHdg = (Math.atan2(targetX - bx, targetY - by) * 180 / Math.PI + 360) % 360;
+    const relTargetWind = ((desiredHdg - liveTwd + 540) % 360) - 180;
+    if (isFinalRun && Math.abs(relTargetWind) < beatAngle + 5) {
+      const timeToCross = Math.abs(alongLine) / Math.max(0.2, stbdCrossRate);
+      const projectedOut = outLine + stbdLateralRate * timeToCross;
+      if (window.PRESTART_AI.finalTack === 1 && ((projectedOut > 19.5 && stbdLateralRate > 0) || (projectedOut < 0.5 && stbdLateralRate < 0))) window.PRESTART_AI.finalTack = -1;
+      else if (window.PRESTART_AI.finalTack === -1 && projectedOut >= 3.0 && projectedOut <= 17.0 && Math.abs(alongLine) > 10.0) window.PRESTART_AI.finalTack = 1;
+      desiredHdg = window.PRESTART_AI.finalTack === 1 ? stbdTackHdg : portTackHdg;
+      window.PRESTART_AI.phase = window.PRESTART_AI.finalTack === 1 ? 'FINAL RUN (STBD LAYLINE)' : 'FINAL RUN (PORT LAYLINE)';
+    } else if (isFinalRun) {
+      window.PRESTART_AI.phase = 'FINAL RUN (DIRECT)';
+    } else if (Math.abs(relTargetWind) < beatAngle + 4) {
+      desiredHdg = (stbdCrossRate <= portCrossRate) ? stbdTackHdg : portTackHdg;
+    }
+
+    const peersList = getPeerBoats();
+    const iAmStarboard = (((desiredHdg - liveTwd + 540) % 360) - 180) >= 0;
+    for (let i = 0; i < peersList.length; i++) {
+      const p = peersList[i];
+      if (!p.lat || !p.lon) continue;
+      const px = (p.lon - geo.wp1.lon) * geo.mLon, py = (p.lat - geo.wp1.lat) * geo.mLat;
+      const distM = Math.hypot(px - bx, py - by);
+      if (distM > 22 || distM < 0.5) continue;
+      const brgToPeer = (Math.atan2(px - bx, py - by) * 180 / Math.PI + 360) % 360;
+      const relBrgToPeer = Math.abs(((brgToPeer - desiredHdg + 540) % 360) - 180);
+      if (relBrgToPeer > 110) continue;
+      const peerIsStarboard = ((((p.hdg || 0) - liveTwd + 540) % 360) - 180) >= 0;
+      const wX = Math.sin(liveTwd * Math.PI / 180), wY = Math.cos(liveTwd * Math.PI / 180);
+      const mustGiveWay = window.PRESTART_AI.ocs || (!iAmStarboard && peerIsStarboard) || (iAmStarboard === peerIsStarboard && ((bx * wX + by * wY) > (px * wX + py * wY) || relBrgToPeer < 45));
+      if (mustGiveWay) {
+        const rNum = window.PRESTART_AI.ocs ? '21.1' : ((!iAmStarboard && peerIsStarboard) ? '10' : (relBrgToPeer < 38 ? '12' : '11'));
+        const rWhy = rNum === '21.1' ? 'returning from over early' : (rNum === '10' ? 'starboard tack boat' : (rNum === '12' ? 'clear ahead' : 'leeward boat'));
+        triggerRrsGiveWayCallout(p.boatName || p.alias || 'peer', rNum, rWhy);
+        window.PRESTART_AI.phase = window.PRESTART_AI.ocs ? 'OCS GIVE-WAY (RRS 21.1)' : ('RRS RULE ' + rNum + ' GIVE-WAY');
+        window.PRESTART_AI.forceDownwindTurn = true;
+        desiredHdg = (brgToPeer + 180) % 360;
+        const evadeRel = ((desiredHdg - liveTwd + 540) % 360) - 180;
+        if (Math.abs(evadeRel) < beatAngle) desiredHdg = (liveTwd + (evadeRel >= 0 ? beatAngle : -beatAngle) + 360) % 360;
+        break;
+      }
+    }
+    return desiredHdg;
+  }
+
+  let lastRrsCalloutKey = '';
+  let lastRrsCalloutMs = 0;
+
+  function triggerRrsGiveWayCallout(peerName, ruleNum, ruleReason) {
+    const now = Date.now();
+    const key = String(peerName || 'peer') + ':' + ruleNum;
+    if (key === lastRrsCalloutKey && (now - lastRrsCalloutMs) < 6000) return;
+    if ((now - lastRrsCalloutMs) < 2500) return;
+    lastRrsCalloutKey = key;
+    lastRrsCalloutMs = now;
+
+    const spoken = 'Give way, Rule ' + ruleNum + ', ' + ruleReason;
+    if (typeof speakCallout === 'function') speakCallout(spoken);
+    if (typeof showToast === 'function') showToast('RRS Rule ' + ruleNum + ': Give way (' + ruleReason + ')');
+  }
+
+  function evaluateRrsGiveWayAllModes(bLat, bLon, bHdg, liveTwd, beatAngle) {
+    const geo = getCourseGeometry();
+    if (!geo) return null;
+
+    const bx = (bLon - geo.wp1.lon) * geo.mLon;
+    const by = (bLat - geo.wp1.lat) * geo.mLat;
+    const peersList = getPeerBoats();
+    if (!peersList.length) return null;
+
+    const myRelWind = ((bHdg - liveTwd + 540) % 360) - 180;
+    const iAmStarboard = myRelWind >= 0;
+    const isOcsBoat = Boolean(window.PRESTART_AI && window.PRESTART_AI.ocs);
+
+    let closestConflict = null;
+
+    for (let i = 0; i < peersList.length; i++) {
+      const p = peersList[i];
+      if (!p.lat || !p.lon) continue;
+      const px = (p.lon - geo.wp1.lon) * geo.mLon;
+      const py = (p.lat - geo.wp1.lat) * geo.mLat;
+      const dx = px - bx;
+      const dy = py - by;
+      const distM = Math.hypot(dx, dy);
+      if (distM > 24 || distM < 0.4) continue;
+
+      const brgToPeer = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
+      const relBrgToPeer = Math.abs(((brgToPeer - bHdg + 540) % 360) - 180);
+      if (relBrgToPeer > 110) continue;
+
+      const peerRelWind = (((p.hdg || 0) - liveTwd + 540) % 360) - 180;
+      const peerIsStarboard = peerRelWind >= 0;
+      const wX = Math.sin(liveTwd * Math.PI / 180);
+      const wY = Math.cos(liveTwd * Math.PI / 180);
+
+      let ruleNum = '';
+      let ruleReason = '';
+
+      if (isOcsBoat) {
+        ruleNum = '21.1';
+        ruleReason = 'returning from over early';
+      } else if (!iAmStarboard && peerIsStarboard) {
+        ruleNum = '10';
+        ruleReason = 'starboard tack boat';
+      } else if (iAmStarboard === peerIsStarboard) {
+        const iAmWindward = (bx * wX + by * wY) > (px * wX + py * wY);
+        if (relBrgToPeer < 38) {
+          ruleNum = '12';
+          ruleReason = 'clear ahead';
+        } else if (iAmWindward) {
+          ruleNum = '11';
+          ruleReason = 'leeward boat';
+        }
+      }
+
+      if (ruleNum && (!closestConflict || distM < closestConflict.distM)) {
+        let evadeHdg = (brgToPeer + 165) % 360;
+        const evadeRel = ((evadeHdg - liveTwd + 540) % 360) - 180;
+        if (Math.abs(evadeRel) < beatAngle) {
+          evadeHdg = (liveTwd + (evadeRel >= 0 ? beatAngle : -beatAngle) + 360) % 360;
+        }
+        closestConflict = {
+          peerName: p.boatName || p.alias || 'peer',
+          distM,
+          ruleNum,
+          ruleReason,
+          evadeHdg
+        };
+      }
+    }
+
+    if (closestConflict) {
+      // Announce callout immediately at <= 24m (before AUTO mode executes turn at <= 18m)
+      triggerRrsGiveWayCallout(closestConflict.peerName, closestConflict.ruleNum, closestConflict.ruleReason);
+    }
+    return closestConflict;
+  }
+
+  function applyRrsCollisionAvoidance(bx, by, desiredHdg, liveTwd, beatAngle, geo, isOcsBoat) {
+    const bLat = geo.wp1.lat + by / geo.mLat;
+    const bLon = geo.wp1.lon + bx / geo.mLon;
+    const conflict = evaluateRrsGiveWayAllModes(bLat, bLon, desiredHdg, liveTwd, beatAngle);
+    if (conflict && conflict.distM <= 18.0) {
+      return conflict.evadeHdg;
+    }
+    return desiredHdg;
+  }
+
+  function computeRegattaRaceAutoHeading(bLat, bLon, liveTwd, liveTws, beatAngle, gybeAngle, lastTackSide) {
+    const rs = window.REGATTA_STATE;
+    if (!rs || !rs.active || rs.finished || rs.legIndex < 1) return null;
+
+    const geo = getCourseGeometry();
+    if (!geo) return null;
+
+    const bx = (bLon - geo.wp1.lon) * geo.mLon;
+    const by = (bLat - geo.wp1.lat) * geo.mLat;
+
+    // Two-stage outside rounding: swing wide (14m outside along bisector) before driving past bisector (+12m on uOut)
+    let aimX = geo.p1.x, aimY = geo.p1.y;
+    if (rs.legIndex === 5) {
+      aimX = geo.p1.x + geo.startOutDir.x * 10.0 - geo.u12.x * 10.0;
+      aimY = geo.p1.y + geo.startOutDir.y * 10.0 - geo.u12.y * 10.0;
+    } else {
+      let mXY = geo.p2, bis = geo.bisWp2, uOut = geo.u23;
+      if (rs.legIndex === 2) { mXY = geo.p3; bis = geo.bisWp3; uOut = geo.u31; }
+      else if (rs.legIndex === 3) { mXY = geo.p1; bis = geo.bisWp1; uOut = geo.u12; }
+
+      const outDistNow = (bx - mXY.x) * bis.x + (by - mXY.y) * bis.y;
+      if (rs.roundingLeg !== rs.legIndex) {
+        rs.roundingLeg = rs.legIndex;
+        rs.roundingStage2 = false;
+      }
+      if (!rs.roundingStage2 && outDistNow >= 8.0) {
+        rs.roundingStage2 = true;
+      }
+      if (!rs.roundingStage2) {
+        // Stage 1: Swing wide 15m outside the mark along outer bisector
+        aimX = mXY.x + bis.x * 15.0;
+        aimY = mXY.y + bis.y * 15.0;
+      } else {
+        // Stage 2: Committed outside — drive 16m past the bisector onto the outgoing leg
+        aimX = mXY.x + bis.x * 12.0 + uOut.x * 16.0;
+        aimY = mXY.y + bis.y * 12.0 + uOut.y * 16.0;
+      }
+    }
+
+    const brgToAim = (Math.atan2(aimX - bx, aimY - by) * 180 / Math.PI + 360) % 360;
+    const relWind = ((brgToAim - liveTwd + 540) % 360) - 180;
+
+    let desiredHdg = brgToAim;
+    let newTack = lastTackSide;
+
+    if (Math.abs(relWind) < beatAngle) {
+      // Upwind leg: hold chosen tack until reaching the opposite layline (not a winning line anymore)
+      if (newTack === 1 && relWind < -beatAngle * 0.96) newTack = -1;
+      else if (newTack === -1 && relWind > beatAngle * 0.96) newTack = 1;
+      desiredHdg = (liveTwd + newTack * beatAngle + 360) % 360;
+    } else if (Math.abs(relWind) > gybeAngle) {
+      // Downwind leg: broad reach on optimal gybe angle
+      if (lastTackSide === 1 && relWind < -gybeAngle) newTack = -1;
+      else if (lastTackSide === -1 && relWind > gybeAngle) newTack = 1;
+      desiredHdg = (liveTwd + newTack * gybeAngle + 360) % 360;
+    } else {
+      newTack = relWind >= 0 ? 1 : -1;
+    }
+
+    desiredHdg = applyRrsCollisionAvoidance(bx, by, desiredHdg, liveTwd, beatAngle, geo, false);
+    return { hdg: desiredHdg, tackSide: newTack };
+  }
+
+  function getCourseGeometry() {
+    const wps = getWaypoints();
+    if (!wps || wps.length < 3) return null;
+    const wp1 = wps[0], wp2 = wps[1], wp3 = wps[2];
+    if ((!wp1.lat && !wp1.lon) || (!wp2.lat && !wp2.lon) || (!wp3.lat && !wp3.lon)) return null;
+
+    const mLat = 111320;
+    const mLon = 111320 * Math.cos(wp1.lat * Math.PI / 180);
+    const p1 = { x: 0, y: 0 };
+    const p2 = { x: (wp2.lon - wp1.lon) * mLon, y: (wp2.lat - wp1.lat) * mLat };
+    const p3 = { x: (wp3.lon - wp1.lon) * mLon, y: (wp3.lat - wp1.lat) * mLat };
+
+    function unitVec(a, b) {
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const len = Math.hypot(dx, dy) || 1;
+      return { x: dx / len, y: dy / len };
+    }
+
+    const u12 = unitVec(p1, p2);
+    const u23 = unitVec(p2, p3);
+    const u31 = unitVec(p3, p1);
+    const cross = u12.x * u23.y - u12.y * u23.x;
+    const outsideSign = cross >= 0 ? 1 : -1;
+
+    function outerNormal(u) {
+      return outsideSign === 1 ? { x: u.y, y: -u.x } : { x: -u.y, y: u.x };
+    }
+
+    const startOutDir = outerNormal(u12);
+    const raceShipXY = { x: p1.x + startOutDir.x * 20, y: p1.y + startOutDir.y * 20 };
+    const raceShipLatLon = {
+      lat: wp1.lat + raceShipXY.y / mLat,
+      lon: wp1.lon + raceShipXY.x / mLon
+    };
+
+    function outerBisector(uIn, uOut) {
+      const bx = -uIn.x + uOut.x;
+      const by = -uIn.y + uOut.y;
+      const bLen = Math.hypot(bx, by);
+      const nRef = outerNormal(uOut);
+      if (bLen < 1e-4) return nRef;
+      const ux = bx / bLen, uy = by / bLen;
+      const dot = ux * nRef.x + uy * nRef.y;
+      return dot >= 0 ? { x: ux, y: uy } : { x: -ux, y: -uy };
+    }
+
+    const bisWp2 = outerBisector(u12, u23);
+    const bisWp3 = outerBisector(u23, u31);
+    const bisWp1 = outerBisector(u31, u12);
+    const leg1Brg = (Math.atan2(u12.x, u12.y) * 180 / Math.PI + 360) % 360;
+
+    return {
+      wp1, wp2, wp3, p1, p2, p3, mLat, mLon,
+      u12, u23, u31, outsideSign, startOutDir,
+      raceShipXY, raceShipLatLon,
+      bisWp2, bisWp3, bisWp1, leg1Brg
+    };
+  }
+
+  function spawnBoatInPrestartZone(groupId, forceRespawn = false) {
+    if (typeof simModeEnabled !== 'undefined' && !simModeEnabled) {
+      simModeEnabled = true;
+      const tog = document.getElementById('simEnabledToggle');
+      if (tog) tog.checked = true;
+    }
+    const geo = getCourseGeometry();
+    if (!geo || !window.DEMO_SIM) return;
+    if (!forceRespawn && window.REGATTA_STATE.spawnedForGroup === groupId) return;
+
+    // 20-50m in front of (approach side of) the 20m starting line, spread 2-18m along the line
+    let lateralM = 2.0 + Math.random() * 16.0;
+    const curGrpSpawn = activeGroupsCache.find(x => x.id === groupId);
+    const mrActive = getActiveMatchInfo(curGrpSpawn);
+    if (mrActive && mrActive.match) {
+      const myRole = getMyMatchRaceRole(curGrpSpawn);
+      const spawnTag = groupId + ':' + mrActive.match.id;
+      if (!forceRespawn && window.REGATTA_STATE.spawnedForGroup === spawnTag) return;
+
+      const midX = geo.p1.x + geo.startOutDir.x * 10.0;
+      const midY = geo.p1.y + geo.startOutDir.y * 10.0;
+      const cDx = geo.p2.x - midX;
+      const cDy = geo.p2.y - midY;
+      const cLen = Math.hypot(cDx, cDy) || 1;
+      const uCenX = cDx / cLen;
+      const uCenY = cDy / cLen;
+      const centerBrg = (Math.atan2(uCenX, uCenY) * 180 / Math.PI + 360) % 360;
+
+      window.REGATTA_STATE.spawnedForGroup = spawnTag;
+      window.REGATTA_STATE.groupId = groupId;
+      window.REGATTA_STATE.legIndex = 0;
+      window.REGATTA_STATE.finished = false;
+      window.REGATTA_STATE.ocsCount = 0;
+      window.REGATTA_STATE.prevSideSign = null;
+      if (window.PRESTART_AI) { window.PRESTART_AI.ocs = false; window.PRESTART_AI.mrEnteredPrestart = false; window.PRESTART_AI.phase = 'MATCH_ENTRY'; }
+
+      if (myRole === 'yellow' || myRole === 'blue') {
+        const sideSign = myRole === 'yellow' ? 1 : -1;
+        // 30m on the course side of the start line (+geo.u12, between start line and WP2), on opposite sides of Mid-Start -> WP2 centerline
+        const dropX = midX + geo.u12.x * 30.0 + geo.startOutDir.x * (15.0 * sideSign);
+        const dropY = midY + geo.u12.y * 30.0 + geo.startOutDir.y * (15.0 * sideSign);
+        window.DEMO_SIM.lat = geo.wp1.lat + dropY / geo.mLat;
+        window.DEMO_SIM.lon = geo.wp1.lon + dropX / geo.mLon;
+        // Pointing back toward the start line (centerBrg + 180) angled 30 degrees toward the Mid-Start -> WP2 centerline
+        const returnBrg = (centerBrg + 180) % 360;
+        window.DEMO_SIM.hdg = (returnBrg + 30.0 * sideSign + 360) % 360;
+        window.DEMO_SIM.targetHdg = window.DEMO_SIM.hdg;
+        window.DEMO_SIM.stw = 2.2;
+        window.DEMO_SIM.sog = 2.2;
+        selectActiveWp(0);
+        if (typeof renderPlotter === 'function') renderPlotter();
+        if (typeof centerOnBoat === 'function') centerOnBoat();
+        return;
+      } else {
+        if (typeof renderPlotter === 'function') renderPlotter();
+        return;
+      }
+    }
+    const setbackM = 20.0 + Math.random() * 30.0;
+    const spawnX = geo.p1.x + geo.startOutDir.x * lateralM - geo.u12.x * setbackM;
+    const spawnY = geo.p1.y + geo.startOutDir.y * lateralM - geo.u12.y * setbackM;
+
+    const newLat = +(geo.wp1.lat + spawnY / geo.mLat).toFixed(6);
+    const newLon = +(geo.wp1.lon + spawnX / geo.mLon).toFixed(6);
+    const newHdg = Math.round(geo.leg1Brg);
+
+    window.DEMO_SIM.lat = newLat;
+    window.DEMO_SIM.lon = newLon;
+    window.DEMO_SIM.hdg = newHdg;
+    window.DEMO_SIM.targetHdg = newHdg;
+    window.DEMO_SIM.stw = 0;
+    window.DEMO_SIM.sog = 0;
+
+    if (typeof liveGps !== 'undefined') {
+      liveGps.lat = newLat;
+      liveGps.lon = newLon;
+      liveGps.hdg = newHdg;
+      liveGps.valid = true;
+    }
+
+    if (typeof boatHistory !== 'undefined') boatHistory = [];
+    window.REGATTA_STATE.spawnedForGroup = groupId;
+    window.REGATTA_STATE.legIndex = 0;
+    window.REGATTA_STATE.finished = false;
+    window.REGATTA_STATE.ocsCount = 0;
+    window.REGATTA_STATE.prevSideSign = null;
+    if (window.PRESTART_AI) { window.PRESTART_AI.ocs = false; window.PRESTART_AI.mrEnteredPrestart = true; window.PRESTART_AI.phase = 'IDLE'; }
+    selectActiveWp(0);
+    if (typeof renderPlotter === 'function') renderPlotter();
+    if (typeof centerOnBoat === 'function') centerOnBoat();
+  }
+
+  const REGATTA_SEQUENCE = [
+    { wpIdx: 0, label: 'CROSS START LINE (WP1)' },
+    { wpIdx: 1, label: 'ROUND WP2 (OUTSIDE)' },
+    { wpIdx: 2, label: 'ROUND WP3 (OUTSIDE)' },
+    { wpIdx: 0, label: 'ROUND WP1 (OUTSIDE)' },
+    { wpIdx: 1, label: 'ROUND WP2 (OUTSIDE)' },
+    { wpIdx: 0, label: 'CROSS FINISH LINE (WP1)' }
+  ];
+
+  function evaluateRegattaProgress(bLat, bLon, elapsedSec) {
+    const rs = window.REGATTA_STATE;
+    if (!rs.active || rs.finished) return;
+    const geo = getCourseGeometry();
+    if (!geo) return;
+
+    const bx = (bLon - geo.wp1.lon) * geo.mLon;
+    const by = (bLat - geo.wp1.lat) * geo.mLat;
+    const step = REGATTA_SEQUENCE[rs.legIndex];
+    if (!step) return;
+
+    if (rs.legIndex === 0 || rs.legIndex === 5) {
+      const alongLeg1 = (bx - geo.p1.x) * geo.u12.x + (by - geo.p1.y) * geo.u12.y;
+
+      const outDist = (bx - geo.p1.x) * geo.startOutDir.x + (by - geo.p1.y) * geo.startOutDir.y;
+      const crossedStart = (!window.PRESTART_AI?.ocs && rs.legIndex === 0 && rs.prevSideSign !== null && rs.prevSideSign < 0 && alongLeg1 >= 0 && outDist >= -2 && outDist <= 23);
+      const crossedFinish = (rs.legIndex === 5 && rs.prevSideSign !== null && rs.prevSideSign > 0 && alongLeg1 <= 0 && outDist >= -2 && outDist <= 23);
+      rs.prevSideSign = alongLeg1;
+
+      if (crossedStart) {
+        rs.legIndex = 1;
+        rs.prevSideSign = null;
+        selectActiveWp(REGATTA_SEQUENCE[1].wpIdx);
+        if (typeof speakCallout === 'function') speakCallout('Start line crossed');
+        if (typeof showToast === 'function') showToast('Start line crossed — Sail to WP2');
+      } else if (crossedFinish) {
+        rs.finished = true;
+        rs.finishTimeSec = elapsedSec;
+        if (typeof speakCallout === 'function') speakCallout('Finish line crossed');
+        if (typeof showToast === 'function') showToast('Race Finished! Time: ' + fmtRaceDuration(elapsedSec));
+        if (typeof recordCurrentHeatResult === 'function') recordCurrentHeatResult(true);
+        const finGrp = activeGroupsCache.find(x => x.id === cfg.activeGroupId);
+        const finMr = getActiveMatchInfo(finGrp);
+        if (finMr && finMr.match && finMr.match.status === 'active') {
+          const myBId = cfg.activeBoatId || cfg.userId;
+          const inMatch = (finMr.match.yellow && (finMr.match.yellow.boatId === myBId || finMr.match.yellow.userId === cfg.userId)) ||
+                          (finMr.match.blue && (finMr.match.blue.boatId === myBId || finMr.match.blue.userId === cfg.userId));
+          if (inMatch) recordMatchRaceBoatFinish(finGrp.id, finMr.match.id, myBId);
+        }
+      }
+    } else {
+      let markXY = geo.p2, bis = geo.bisWp2, uIn = geo.u12, uOut = geo.u23;
+      if (rs.legIndex === 2) { markXY = geo.p3; bis = geo.bisWp3; uIn = geo.u23; uOut = geo.u31; }
+      else if (rs.legIndex === 3) { markXY = geo.p1; bis = geo.bisWp1; uIn = geo.u31; uOut = geo.u12; }
+
+      const dx = bx - markXY.x;
+      const dy = by - markXY.y;
+      const outBisDist = dx * bis.x + dy * bis.y;
+      // Exact unit normal perpendicular to bisector ray pointing from incoming leg to outgoing leg
+      // Since outsideNormal(v) = (-v.y * outsideSign, v.x * outsideSign), rotating bis by -90*outsideSign gives +uOut direction
+      const gnx = bis.y * geo.outsideSign;
+      const gny = -bis.x * geo.outsideSign;
+      const sideOfBisector = dx * gnx + dy * gny;
+
+      const crossedBisectorOutside = (
+        outBisDist > 0 &&
+        outBisDist < 80 &&
+        rs.prevSideSign !== null &&
+        rs.prevSideSign < 0 &&
+        sideOfBisector >= 0
+      );
+      rs.prevSideSign = sideOfBisector;
+
+      if (crossedBisectorOutside) {
+        rs.legIndex += 1;
+        rs.prevSideSign = null;
+        rs.roundingStage2 = false;
+        const nextStep = REGATTA_SEQUENCE[rs.legIndex];
+        if (nextStep) {
+          selectActiveWp(nextStep.wpIdx);
+          if (typeof speakCallout === 'function') speakCallout('Waypoint rounded');
+          if (typeof showToast === 'function') showToast('Mark rounded — Next: ' + nextStep.label);
+        }
+      }
+    }
+  }
+
+  const MARK_NAMES = ['Start', 'WP2', 'WP3', 'WP1', 'WP2', 'Finish'];
+
+  function getLocalRegattaMetrics() {
+    const rs = window.REGATTA_STATE || { legIndex: 0, finished: false, finishTimeSec: 0, ocsCount: 0 };
+    const passed = rs.finished
+      ? MARK_NAMES.join(' → ')
+      : (rs.legIndex > 0 ? MARK_NAMES.slice(0, rs.legIndex).join(' → ') : 'None (Pre-Start)');
+
+    const geo = getCourseGeometry();
+    let distToNextM = 0;
+    let brgToNext = liveGps?.hdg || 0;
+
+    if (geo && liveGps && liveGps.valid && !rs.finished) {
+      const bx = (liveGps.lon - geo.wp1.lon) * geo.mLon;
+      const by = (liveGps.lat - geo.wp1.lat) * geo.mLat;
+      let tx = geo.p1.x, ty = geo.p1.y;
+      if (rs.legIndex === 0 || rs.legIndex === 5) {
+        tx = geo.p1.x + geo.startOutDir.x * 10.0;
+        ty = geo.p1.y + geo.startOutDir.y * 10.0;
+      } else if (rs.legIndex === 1 || rs.legIndex === 4) {
+        tx = geo.p2.x; ty = geo.p2.y;
+      } else if (rs.legIndex === 2) {
+        tx = geo.p3.x; ty = geo.p3.y;
+      } else if (rs.legIndex === 3) {
+        tx = geo.p1.x; ty = geo.p1.y;
+      }
+      distToNextM = Math.hypot(tx - bx, ty - by);
+      brgToNext = (Math.atan2(tx - bx, ty - by) * 180 / Math.PI + 360) % 360;
+    }
+
+    const simRef = window.DEMO_SIM || {};
+    const sogVal = Number(simRef.sog ?? liveGps?.sog ?? 0);
+    const cogVal = Number(simRef.cog ?? liveGps?.hdg ?? 0);
+    const vmgToNext = Math.max(0, sogVal * Math.cos((brgToNext - cogVal) * Math.PI / 180));
+    const etaNextSec = (vmgToNext > 0.12 && distToNextM > 0) ? Math.round(distToNextM / (vmgToNext * 0.514444)) : 0;
+
+    return {
+      legIndex: rs.legIndex || 0,
+      passedMarks: passed,
+      distToNextM: Math.round(distToNextM),
+      vmgToNext: +vmgToNext.toFixed(2),
+      etaNextSec,
+      ocsPenalty: Boolean(window.PRESTART_AI && window.PRESTART_AI.ocs),
+      ocsCount: rs.ocsCount || 0,
+      finished: Boolean(rs.finished),
+      finishTimeSec: rs.finishTimeSec || 0
+    };
+  }
+
+  let lastAutoRecordedKey = '';
+
+  function syncSeriesEventDropdown() {
+    const sel = document.getElementById('fh-series-event');
+    if (!sel) return;
+    const prev = sel.value || cfg.activeGroupId || '';
+    sel.innerHTML = '<option value="">-- Select Event --</option>';
+    activeGroupsCache.forEach(g => {
+      const opt = document.createElement('option');
+      opt.value = g.id;
+      opt.textContent = g.name + ' [' + g.group_type + ']';
+      if (g.id === prev) opt.selected = true;
+      sel.appendChild(opt);
+    });
+  }
+
+  async function recordCurrentHeatResult(isAuto = false) {
+    const groupId = document.getElementById('fh-series-event')?.value || cfg.activeGroupId;
+    if (!groupId || !cfg.token) return;
+
+    const curBoat = myBoats.find(b => b.id === cfg.activeBoatId);
+    const localM = getLocalRegattaMetrics();
+    const entries = [];
+
+    if (cfg.userId && curBoat) {
+      entries.push({
+        boatId: curBoat.id, boatName: curBoat.boat_name,
+        hullColor: getActiveBoatColor(), userId: cfg.userId, ...localM
+      });
+    }
+
+    getPeerBoats().forEach(p => {
+      entries.push({
+        boatId: p.boatId || ('peer-' + p.userId),
+        boatName: p.boatName || 'Peer Boat',
+        hullColor: p.hullColor || '#00C7BE',
+        userId: p.userId || null,
+        legIndex: Number(p.legIndex ?? 0),
+        distToNextM: Number(p.distToNextM ?? 0),
+        ocsPenalty: Boolean(p.ocsPenalty),
+        ocsCount: Number(p.ocsCount ?? 0),
+        finished: Boolean(p.finished),
+        finishTimeSec: Number(p.finishTimeSec ?? 0)
+      });
+    });
+
+    if (!entries.length) return;
+    entries.sort((a, b) => {
+      if (a.finished !== b.finished) return a.finished ? -1 : 1;
+      if (a.finished && b.finished) return a.finishTimeSec - b.finishTimeSec;
+      if (b.legIndex !== a.legIndex) return b.legIndex - a.legIndex;
+      return a.distToNextM - b.distToNextM;
+    });
+
+    const totalBoats = entries.length;
+    let raceNum = 1;
+    try {
+      const existing = await api('/api/groups/' + groupId + '/standings');
+      const maxR = (existing.results || []).reduce((m, r) => Math.max(m, Number(r.race_num || 1)), 0);
+      raceNum = isAuto ? (maxR || 1) : (maxR + 1);
+    } catch (_) {}
+
+    const autoKey = groupId + ':' + raceNum + ':' + entries.filter(e => e.finished).length;
+    if (isAuto && lastAutoRecordedKey === autoKey) return;
+    lastAutoRecordedKey = autoKey;
+
+    const payloadEntries = entries.map((e, idx) => {
+      const place = idx + 1;
+      const isCleanFinish = e.finished && !e.ocsPenalty;
+      return {
+        boatId: e.boatId, boatName: e.boatName, hullColor: e.hullColor, userId: e.userId,
+        place, points: isCleanFinish ? place : (totalBoats + 1),
+        finishTimeSec: e.finishTimeSec, ocsCount: e.ocsCount,
+        status: e.ocsPenalty ? 'OCS' : (e.finished ? 'FINISHED' : 'DNF')
+      };
+    });
+
+    try {
+      await api('/api/groups/' + groupId + '/results', {
+        method: 'POST', body: JSON.stringify({ raceNum, entries: payloadEntries })
+      });
+      if (!isAuto) setMsg('Recorded Heat #' + raceNum + ' boat standings.', false);
+      await loadFleetSeriesScoreboard();
+    } catch (e) {
+      if (!isAuto) setMsg('Failed to record heat: ' + e.message);
+    }
+  }
+
+  async function loadFleetSeriesScoreboard() {
+    const card = document.getElementById('fh-card-series');
+    const thead = document.getElementById('fh-series-thead');
+    const tbody = document.getElementById('fh-series-tbody');
+    const sub = document.getElementById('fh-series-sub');
+    const scopeEl = document.getElementById('fh-series-scope');
+    const evEl = document.getElementById('fh-series-event');
+    if (!card || !thead || !tbody) return;
+
+    if (!cfg.token) { card.style.display = 'none'; return; }
+    card.style.display = 'block';
+    syncSeriesEventDropdown();
+
+    const scope = scopeEl ? scopeEl.value : 'event';
+    if (evEl) evEl.style.display = scope === 'event' ? '' : 'none';
+
+    try {
+      if (scope === 'all') {
+        if (sub) sub.textContent = 'All Events Combined — Ranked by Weighted Points/Race (weighted by races sailed).';
+        thead.innerHTML = '<tr style="border-bottom:1px solid var(--g-border);color:var(--g-label);font-size:11px;text-transform:uppercase;">' +
+          '<th style="padding:6px;">Pos</th><th style="padding:6px;">Boat</th><th style="padding:6px;">Weighted Pts</th>' +
+          '<th style="padding:6px;">Avg Pts/Race</th><th style="padding:6px;">Races (Events)</th><th style="padding:6px;">Wins / Podiums</th><th style="padding:6px;">OCS</th></tr>';
+
+        const data = await api('/api/groups/standings/all');
+        const list = data.standings || [];
+        if (!list.length) {
+          tbody.innerHTML = '<tr><td colspan="7" style="padding:8px;color:var(--g-label);">No recorded boat results across events yet.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = list.map((b, idx) => {
+          const rowBg = idx % 2 === 1 ? '' : '';
+          return '<tr style="border-bottom:1px solid var(--g-border);' + rowBg + '">' +
+            '<td style="padding:7px 6px;font-weight:900;color:var(--cyan);">#' + (idx + 1) + '</td>' +
+            '<td style="padding:7px 6px;"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + esc(b.hull_color || '#00C7BE') + ';margin-right:6px;border:1.5px solid #FFF;vertical-align:middle;"></span><strong>' + esc(b.boat_name) + '</strong></td>' +
+            '<td style="padding:7px 6px;font-weight:800;color:var(--cyan);">' + Number(b.weighted_score).toFixed(2) + '</td>' +
+            '<td style="padding:7px 6px;">' + Number(b.avg_points).toFixed(2) + '</td>' +
+            '<td style="padding:7px 6px;">' + b.races_sailed + ' (' + b.events_sailed + ' ev)</td>' +
+            '<td style="padding:7px 6px;color:#34C759;font-weight:700;">' + b.wins + 'W / ' + b.podiums + 'P</td>' +
+            '<td style="padding:7px 6px;color:#FF9500;">' + (b.total_ocs || 0) + '</td></tr>';
+        }).join('');
+      } else {
+        const groupId = evEl?.value || cfg.activeGroupId;
+        if (!groupId) {
+          thead.innerHTML = '';
+          tbody.innerHTML = '<tr><td style="padding:8px;color:var(--g-label);">Select an event above to view boat standings.</td></tr>';
+          return;
+        }
+        const data = await api('/api/groups/' + groupId + '/standings');
+        const rows = data.results || [];
+        if (!rows.length) {
+          thead.innerHTML = '';
+          tbody.innerHTML = '<tr><td style="padding:8px;color:var(--g-label);">No recorded heats for this event yet. Finish a race or click "Record Heat".</td></tr>';
+          return;
+        }
+
+        const raceNums = Array.from(new Set(rows.map(r => Number(r.race_num)))).sort((a, b) => a - b);
+        const useDiscard = raceNums.length >= 4;
+        if (sub) sub.textContent = 'Event Boat Standings (' + raceNums.length + ' heat' + (raceNums.length > 1 ? 's' : '') + (useDiscard ? ' · 1 worst-race discard active' : ' · discard at 4+ heats') + ')';
+
+        const byBoat = new Map();
+        rows.forEach(r => {
+          if (!byBoat.has(r.boat_id)) byBoat.set(r.boat_id, { boatId: r.boat_id, boatName: r.boat_name, hullColor: r.hull_color || '#00C7BE', scores: {} });
+          const b = byBoat.get(r.boat_id);
+          b.boatName = r.boat_name; b.hullColor = r.hull_color || b.hullColor;
+          b.scores[Number(r.race_num)] = { points: Number(r.points), status: r.status };
+        });
+
+        const maxPenalty = byBoat.size + 1;
+        const boatList = Array.from(byBoat.values()).map(b => {
+          const ptsList = raceNums.map(rn => (b.scores[rn] ? b.scores[rn].points : maxPenalty));
+          const totalPts = ptsList.reduce((a, c) => a + c, 0);
+          const netPts = totalPts - (useDiscard ? Math.max(...ptsList) : 0);
+          return { ...b, ptsList, totalPts, netPts, sortedBest: [...ptsList].sort((a, c) => a - c), racesSailed: Object.keys(b.scores).length };
+        });
+
+        boatList.sort((a, b) => {
+          if (a.netPts !== b.netPts) return a.netPts - b.netPts;
+          for (let i = 0; i < a.sortedBest.length; i++) if (a.sortedBest[i] !== b.sortedBest[i]) return a.sortedBest[i] - b.sortedBest[i];
+          return (a.ptsList[a.ptsList.length - 1] || 0) - (b.ptsList[b.ptsList.length - 1] || 0);
+        });
+
+        thead.innerHTML = '<tr style="border-bottom:1px solid var(--g-border);color:var(--g-label);font-size:11px;text-transform:uppercase;">' +
+          '<th style="padding:6px;">Pos</th><th style="padding:6px;">Boat</th>' +
+          raceNums.map(rn => '<th style="padding:6px;">R' + rn + '</th>').join('') +
+          '<th style="padding:6px;">Total</th><th style="padding:6px;">Net Pts</th><th style="padding:6px;">Races</th></tr>';
+
+        tbody.innerHTML = boatList.map((b, idx) => {
+          const rowBg = idx % 2 === 1 ? '' : '';
+          const raceCells = raceNums.map(rn => {
+            const sc = b.scores[rn];
+            if (!sc) return '<td style="padding:7px 6px;color:#FF3B30;">' + maxPenalty + ' (DNC)</td>';
+            const tag = sc.status !== 'FINISHED' ? ' (' + sc.status + ')' : '';
+            return '<td style="padding:7px 6px;">' + sc.points + tag + '</td>';
+          }).join('');
+          return '<tr style="border-bottom:1px solid var(--g-border);' + rowBg + '">' +
+            '<td style="padding:7px 6px;font-weight:900;color:var(--cyan);">#' + (idx + 1) + '</td>' +
+            '<td style="padding:7px 6px;"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + esc(b.hullColor) + ';margin-right:6px;border:1.5px solid #FFF;vertical-align:middle;"></span><strong>' + esc(b.boatName) + '</strong></td>' +
+            raceCells +
+            '<td style="padding:7px 6px;color:var(--g-label);">' + b.totalPts + '</td>' +
+            '<td style="padding:7px 6px;font-weight:800;color:var(--cyan);">' + b.netPts + '</td>' +
+            '<td style="padding:7px 6px;">' + b.racesSailed + '</td></tr>';
+        }).join('');
+      }
+    } catch (e) {
+      tbody.innerHTML = '<tr><td colspan="7" style="padding:8px;color:#FF3B30;">Error loading standings: ' + esc(e.message) + '</td></tr>';
+    }
+  }
+
+  function renderRegattaScoreboard() {
+    const card = document.getElementById('regattaScoreboardCard');
+    const tbody = document.getElementById('regattaScoreboardBody');
+    if (!card || !tbody) return;
+
+    const g = activeGroupsCache.find(x => x.id === cfg.activeGroupId);
+    if (!g) {
+      card.style.display = 'none';
+      return;
+    }
+    card.style.display = 'block';
+
+    const curBoat = myBoats.find(b => b.id === cfg.activeBoatId);
+    const localM = getLocalRegattaMetrics();
+
+    const rows = [];
+    if (cfg.userId && !(window.isMatchRaceSpectator && window.isMatchRaceSpectator())) {
+      rows.push({
+        isSelf: true,
+        boatName: curBoat ? curBoat.boat_name : (cfg.alias || 'My Boat'),
+        alias: cfg.alias || 'Me',
+        hullColor: getActiveBoatColor(),
+        ...localM
+      });
+    }
+
+    getPeerBoats().forEach(p => {
+      rows.push({
+        isSelf: false,
+        boatName: p.boatName || 'Peer Boat',
+        alias: p.alias || 'Skipper',
+        hullColor: p.hullColor || '#00C7BE',
+        legIndex: Number(p.legIndex ?? 0),
+        passedMarks: p.passedMarks || (Number(p.legIndex) > 0 ? MARK_NAMES.slice(0, Number(p.legIndex)).join(' → ') : 'None'),
+        distToNextM: Number(p.distToNextM ?? 0),
+        vmgToNext: Number(p.vmgToNext ?? 0),
+        etaNextSec: Number(p.etaNextSec ?? 0),
+        ocsPenalty: Boolean(p.ocsPenalty),
+        ocsCount: Number(p.ocsCount ?? 0),
+        finished: Boolean(p.finished),
+        finishTimeSec: Number(p.finishTimeSec ?? 0)
+      });
+    });
+
+    rows.sort((a, b) => {
+      if (a.finished !== b.finished) return a.finished ? -1 : 1;
+      if (a.finished && b.finished) return a.finishTimeSec - b.finishTimeSec;
+      if (b.legIndex !== a.legIndex) return b.legIndex - a.legIndex;
+      if (Math.abs(a.distToNextM - b.distToNextM) > 1.5) return a.distToNextM - b.distToNextM;
+      if (a.etaNextSec > 0 && b.etaNextSec > 0) return a.etaNextSec - b.etaNextSec;
+      return b.vmgToNext - a.vmgToNext;
+    });
+
+    tbody.innerHTML = rows.map((r, idx) => {
+      const nextTarget = r.finished ? 'Completed' : (MARK_NAMES[r.legIndex] || 'WP1');
+      const distEtaStr = r.finished
+        ? ('Time: ' + fmtRaceDuration(r.finishTimeSec))
+        : (r.distToNextM + ' m to ' + nextTarget + ' · VMG ' + r.vmgToNext.toFixed(1) + ' kt' + (r.etaNextSec > 0 ? ' (ETA ' + fmtRaceDuration(r.etaNextSec) + ')' : ''));
+
+      let penHtml = '<span style="color:#34C759;font-weight:700;">Clean</span>';
+      if (r.ocsPenalty) {
+        penHtml = '<span style="background:rgba(255,59,48,0.22);color:#FF6B63;border:1px solid #FF3B30;padding:2px 6px;border-radius:4px;font-weight:800;font-size:10px;">OCS GO-AROUND</span>';
+      } else if (r.ocsCount > 0) {
+        penHtml = '<span style="color:#FF9500;font-weight:700;">Cleared (' + r.ocsCount + 'x Go-Around)</span>';
+      } else if (r.finished) {
+        penHtml = '<span style="color:#00E5FF;font-weight:800;">FINISHED</span>';
+      }
+
+      const rowBg = r.isSelf ? 'background:rgba(56,189,248,0.16);' : (idx % 2 === 1 ? 'background:rgba(255,255,255,0.03);' : '');
+      return '<tr style="border-bottom:1px solid #1E293B;' + rowBg + '">' +
+        '<td style="padding:7px 6px;font-weight:900;color:#38BDF8;font-size:13px;">#' + (idx + 1) + '</td>' +
+        '<td style="padding:7px 6px;color:#FFFFFF;"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + esc(r.hullColor) + ';margin-right:6px;border:1.5px solid #FFFFFF;vertical-align:middle;"></span><strong style="color:#FFFFFF;">' + esc(r.boatName) + '</strong> <span style="color:#CBD5E1;font-size:11px;">(' + esc(r.alias) + ')</span></td>' +
+        '<td style="padding:7px 6px;color:#F1F5F9;font-weight:600;">' + esc(r.passedMarks) + '</td>' +
+        '<td style="padding:7px 6px;font-variant-numeric:tabular-nums;color:#E2E8F0;font-weight:600;">' + esc(distEtaStr) + '</td>' +
+        '<td style="padding:7px 6px;">' + penHtml + '</td>' +
+      '</tr>';
+    }).join('');
+  }
+
+  let lastCupDeadlineCheckMs = 0;
+  function updateRaceClock() {
+    renderRegattaScoreboard();
+    if (Date.now() - lastCupDeadlineCheckMs > 10000) {
+      lastCupDeadlineCheckMs = Date.now();
+      activeGroupsCache.forEach(ag => {
+        if (ag.group_type === 'match_race' && ag.match_race_cfg?.signup_deadline) {
+          const hasCup = ag.match_race_cfg.bracket && ((ag.match_race_cfg.bracket.groups && ag.match_race_cfg.bracket.groups.length) || (ag.match_race_cfg.bracket.rounds && ag.match_race_cfg.bracket.rounds.length));
+          if ((!hasCup && Date.now() >= new Date(ag.match_race_cfg.signup_deadline).getTime()) || (hasCup && ag.id === cfg.activeGroupId)) {
+            api('/api/groups/' + ag.id + '/participants').then(res => {
+              if (res.group) {
+                const idx = activeGroupsCache.findIndex(x => x.id === ag.id);
+                if (idx >= 0) activeGroupsCache[idx] = res.group;
+                applyGroupConfig(res.group);
+              }
+            }).catch(() => {});
+          }
+        }
+      });
+    }
+    renderRoster();
+          if (typeof renderRegattaScoreboard === 'function') renderRegattaScoreboard();
+    const bar = document.getElementById('raceClockBar');
+    if (!bar) return;
+    const g = activeGroupsCache.find(x => x.id === cfg.activeGroupId);
+    if (!g || !g.start_time) {
+      bar.classList.remove('show', 'prestart', 'final-min', 'racing');
+      if (window.REGATTA_STATE) window.REGATTA_STATE.groupId = '';
+      syncSimBarVisibility();
+      const lb = document.getElementById('prestartLobby'); if (lb) lb.classList.remove('show', 'final-min');
+      return;
+    }
+
+    bar.classList.add('show');
+    const btn = document.getElementById('rcAudioBtn');
+    if (btn) btn.textContent = raceAudioEnabled ? 'Horn: ON' : 'Horn: OFF';
+
+    const nameEl = document.getElementById('rcEventName');
+    const pillEl = document.getElementById('rcPhasePill');
+    const elapsedBox = document.getElementById('rcElapsedBox');
+    const elapsedVal = document.getElementById('rcElapsedVal');
+    const mainLbl = document.getElementById('rcMainLabel');
+    const mainVal = document.getElementById('rcMainVal');
+
+    if (nameEl) nameEl.textContent = g.name || 'Fleet Race';
+
+    const nowMs = Date.now();
+    const mrClockInfo = (g.group_type === 'match_race') ? getActiveMatchInfo(g) : null;
+    const effectiveStartStr = (mrClockInfo && mrClockInfo.match && mrClockInfo.match.matchStartTime) ? mrClockInfo.match.matchStartTime : g.start_time;
+    const startMs = new Date(effectiveStartStr).getTime();
+    const durationMs = Number(g.duration_mins || 60) * 60000;
+    const endMs = startMs + durationMs;
+
+    bar.classList.remove('prestart', 'final-min', 'racing');
+
+    syncSimBarVisibility();
+    if (g.mode === 'sim' && nowMs < endMs) {
+      if (g.sim_twd !== undefined && g.sim_twd !== null) window.DEMO_SIM.twd = Number(g.sim_twd);
+      if (g.sim_tws !== undefined && g.sim_tws !== null) window.DEMO_SIM.tws = Number(g.sim_tws);
+      if (g.sim_drift_spd !== undefined && g.sim_drift_spd !== null && typeof seaDriftSpd !== 'undefined' && seaDriftSpd !== Number(g.sim_drift_spd)) {
+        if (typeof setDriftSpeed === 'function') setDriftSpeed(Number(g.sim_drift_spd));
+      }
+      if (g.sim_drift_hdg !== undefined && g.sim_drift_hdg !== null && typeof seaDriftHdg !== 'undefined' && seaDriftHdg !== Number(g.sim_drift_hdg)) {
+        if (typeof setDriftHeading === 'function') setDriftHeading(Number(g.sim_drift_hdg));
+      }
+    }
+    if (Array.isArray(g.waypoints) && g.waypoints.length >= 3 && window.REGATTA_STATE.groupId !== g.id) {
+      g.waypoints.slice(0, 3).forEach((wp, idx) => {
+        if (wp && (wp.lat || wp.lon) && typeof setWaypointCoord === 'function') {
+          setWaypointCoord(idx, Number(wp.lat), Number(wp.lon));
+        }
+      });
+      window.REGATTA_STATE.groupId = g.id;
+      if (g.group_type === 'match_race') {
+        spawnBoatInPrestartZone(g.id, true);
+      }
+      window.REGATTA_STATE.legIndex = 0;
+      window.REGATTA_STATE.finished = false;
+      window.REGATTA_STATE.prevSideSign = null;
+    }
+
+    const lobbyEl = document.getElementById('prestartLobby');
+    const pslClock = document.getElementById('pslClock');
+    const pslTitle = document.getElementById('pslTitle');
+    const pslHorn = document.getElementById('pslHornBtn');
+
+    if (nowMs < startMs) {
+      if (g.mode === 'sim') spawnBoatInPrestartZone(g.id);
+      window.REGATTA_STATE.active = false;
+      if (typeof liveGps !== 'undefined' && liveGps.valid) {
+        const gPre = getCourseGeometry();
+        if (gPre) {
+          const chkLat = (typeof simModeEnabled !== 'undefined' && simModeEnabled && window.DEMO_SIM) ? window.DEMO_SIM.lat : liveGps.lat;
+          const chkLon = (typeof simModeEnabled !== 'undefined' && simModeEnabled && window.DEMO_SIM) ? window.DEMO_SIM.lon : liveGps.lon;
+          const bxP = (chkLon - gPre.wp1.lon) * gPre.mLon;
+          const byP = (chkLat - gPre.wp1.lat) * gPre.mLat;
+          const alongP = (bxP - gPre.p1.x) * gPre.u12.x + (byP - gPre.p1.y) * gPre.u12.y;
+          const outP = (bxP - gPre.p1.x) * gPre.startOutDir.x + (byP - gPre.p1.y) * gPre.startOutDir.y;
+          const blockMrPreP = Boolean(g && g.group_type === 'match_race' && window.PRESTART_AI && !window.PRESTART_AI.mrEnteredPrestart);
+          const mrSpawnedP = Boolean(window.REGATTA_STATE && String(window.REGATTA_STATE.spawnedForGroup || '').startsWith(cfg.activeGroupId + ':'));
+          if (blockMrPreP && mrSpawnedP && alongP < -3.0 && alongP > -60.0) {
+            window.PRESTART_AI.mrEnteredPrestart = true;
+            window.PRESTART_AI.ocs = false;
+            window.PRESTART_AI.phase = 'DIAL_UP';
+            if (typeof showToast === 'function') showToast('Entered pre-start area');
+          }
+          if (!blockMrPreP && alongP > 0.5 && outP >= -5 && outP <= 25 && window.PRESTART_AI && !window.PRESTART_AI.ocs) {
+            window.PRESTART_AI.ocs = true;
+        window.REGATTA_STATE.ocsCount = (window.REGATTA_STATE.ocsCount || 0) + 1;
+            if (typeof speakCallout === 'function') speakCallout('Over early, go around');
+            if (typeof showToast === 'function') showToast('OCS! Over early — going around Race Ship');
+          }
+        }
+      }
+
+      const secToStart = Math.ceil((startMs - nowMs) / 1000);
+      const inHoldingLobby = secToStart > 300;
+      bar.classList.add(secToStart <= 60 ? 'final-min' : 'prestart');
+      if (lobbyEl) {
+        lobbyEl.classList.toggle('show', inHoldingLobby);
+        lobbyEl.classList.toggle('final-min', secToStart <= 60);
+      }
+      if (pslTitle) pslTitle.textContent = g.name || 'Fleet Race';
+      if (pslClock) pslClock.textContent = '-' + fmtRaceDuration(secToStart);
+      if (pslHorn) pslHorn.textContent = raceAudioEnabled ? 'Horn: ON' : 'Horn: OFF';
+      if (pillEl) {
+        const aiTag = (secToStart <= 300 && window.PRESTART_AI && window.PRESTART_AI.phase !== 'IDLE')
+          ? (' · ' + window.PRESTART_AI.phase)
+          : '';
+        pillEl.textContent = (secToStart <= 300 ? 'STARTING SEQUENCE' : 'STARTS SOON') + aiTag;
+      }
+      if (elapsedBox) elapsedBox.style.display = 'none';
+      if (mainLbl) mainLbl.textContent = 'COUNTDOWN TO START';
+      if (mainVal) mainVal.textContent = '-' + fmtRaceDuration(secToStart);
+
+      const hKey = g.id + ':pre:' + secToStart;
+      if (lastHornKey !== hKey) {
+        if (secToStart === 300) {
+          lastHornKey = hKey;
+          playRaceHorn(440, 1.2, true);
+          if (typeof speakCallout === 'function') speakCallout('5 minutes to start');
+        } else if (secToStart === 240) {
+          lastHornKey = hKey;
+          playRaceHorn(440, 1.2, true);
+          if (typeof speakCallout === 'function') speakCallout('4 minutes, preparatory');
+        } else if (secToStart === 60) {
+          lastHornKey = hKey;
+          playRaceHorn(392, 1.5, true);
+          if (typeof speakCallout === 'function') speakCallout('1 minute to start');
+        } else if (secToStart === 30) {
+          lastHornKey = hKey;
+          playRaceHorn(660, 0.25, false);
+        } else if (secToStart <= 10 && secToStart >= 1) {
+          lastHornKey = hKey;
+          playRaceHorn(secToStart === 5 ? 784 : 660, 0.18, false);
+        }
+      }
+    } else if (nowMs < endMs) {
+      if (lobbyEl) lobbyEl.classList.remove('show', 'final-min');
+      if (g.mode === 'sim' && window.REGATTA_STATE.spawnedForGroup !== g.id) {
+        spawnBoatInPrestartZone(g.id);
+      }
+      window.REGATTA_STATE.active = true;
+
+      const elapsedSec = Math.floor((nowMs - startMs) / 1000);
+      const remSec = Math.ceil((endMs - nowMs) / 1000);
+      if (typeof liveGps !== 'undefined' && liveGps.valid) {
+        evaluateRegattaProgress(liveGps.lat, liveGps.lon, elapsedSec);
+      }
+      bar.classList.add('racing');
+      const curStep = REGATTA_SEQUENCE[window.REGATTA_STATE.legIndex];
+      if (pillEl) {
+        pillEl.textContent = window.REGATTA_STATE.finished
+          ? ('FINISHED (' + fmtRaceDuration(window.REGATTA_STATE.finishTimeSec) + ')')
+          : (curStep ? curStep.label : 'RACE LIVE');
+      }
+      if (elapsedBox) elapsedBox.style.display = 'flex';
+      if (elapsedVal) elapsedVal.textContent = fmtRaceDuration(elapsedSec);
+      if (mainLbl) mainLbl.textContent = 'TIME REMAINING';
+      if (mainVal) mainVal.textContent = fmtRaceDuration(remSec);
+
+      if (elapsedSec <= 2) {
+        const startKey = g.id + ':start';
+        if (lastHornKey !== startKey) {
+          lastHornKey = startKey;
+          playRaceHorn(523.25, 1.8, true);
+          if (typeof speakCallout === 'function') speakCallout('Start');
+        }
+      }
+    } else {
+      if (lobbyEl) lobbyEl.classList.remove('show', 'final-min');
+      window.REGATTA_STATE.active = false;
+      window.REGATTA_STATE.groupId = '';
+      syncSimBarVisibility();
+      if (pillEl) pillEl.textContent = 'EVENT ENDED';
+      if (elapsedBox) elapsedBox.style.display = 'flex';
+      if (elapsedVal) elapsedVal.textContent = fmtRaceDuration(durationMs / 1000);
+      if (mainLbl) mainLbl.textContent = 'TIME REMAINING';
+      if (mainVal) mainVal.textContent = '00:00';
+
+      const endKey = g.id + ':end';
+      if (lastHornKey !== endKey && (nowMs - endMs) < 5000) {
+        lastHornKey = endKey;
+        playRaceHorn(440, 1.5, true);
+        if (typeof speakCallout === 'function') speakCallout('Race finished');
+      }
+    }
+  }
 
   function loadCfg() {
     try {
       const raw = safeStorage.get(LS_KEY);
       if (raw) Object.assign(cfg, JSON.parse(raw));
     } catch (_) {}
+    if (!cfg.hubUrl && window.location.protocol.startsWith('http') && window.location.hostname !== '192.168.4.1') { cfg.hubUrl = window.location.origin; }
     const urlEl = document.getElementById('fh-hub-url');
     if (urlEl) urlEl.value = cfg.hubUrl || '';
     if (cfg.email && document.getElementById('fh-act-email')) {
@@ -3368,6 +5079,14 @@ const FleetHub = (() => {
     renderAuth();
     if (cfg.hubUrl && cfg.token) {
       loadMe().then(() => refreshAll());
+    }
+    const urlParams = new URLSearchParams(window.location.search);
+    const rTok = urlParams.get('reset_token');
+    if (rTok) {
+      pendingResetToken = rTok;
+      window.history.replaceState({}, document.title, window.location.pathname);
+      if (typeof switchTab === 'function') switchTab('fleet');
+      document.getElementById('fh-reset-modal').classList.add('open');
     }
   }
 
@@ -3523,10 +5242,92 @@ const FleetHub = (() => {
     } catch (e) { setMsg(e.message); }
   }
 
+  let pendingResetToken = '';
+
+  function openForgotModal() {
+    const msgEl = document.getElementById('fh-forgot-msg');
+    if (msgEl) { msgEl.textContent = ''; msgEl.style.color = '#FF6B63'; }
+    const inp = document.getElementById('fh-forgot-email');
+    if (inp && !inp.value && cfg.email) inp.value = cfg.email;
+    document.getElementById('fh-forgot-modal').classList.add('open');
+  }
+
+  function closeForgotModal() {
+    document.getElementById('fh-forgot-modal').classList.remove('open');
+  }
+
+  async function submitForgotPassword() {
+    const msgEl = document.getElementById('fh-forgot-msg');
+    try {
+      msgEl.style.color = '#FF6B63';
+      msgEl.textContent = '';
+      const email = (document.getElementById('fh-forgot-email').value || '').trim().toLowerCase();
+      if (!email || !email.includes('@')) {
+        msgEl.textContent = 'Enter a valid e-mail address.';
+        return;
+      }
+      const res = await api('/api/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email })
+      });
+      msgEl.style.color = '#34C759';
+      msgEl.textContent = res.message || 'Recovery e-mail sent!';
+    } catch (e) {
+      msgEl.textContent = e.message;
+    }
+  }
+
+  function closeResetModal() {
+    pendingResetToken = '';
+    document.getElementById('fh-reset-modal').classList.remove('open');
+  }
+
+  async function submitResetPassword() {
+    const msgEl = document.getElementById('fh-reset-msg');
+    try {
+      msgEl.style.color = '#FF6B63';
+      msgEl.textContent = '';
+      const p1 = document.getElementById('fh-reset-pass1').value || '';
+      const p2 = document.getElementById('fh-reset-pass2').value || '';
+      if (p1.length < 6) {
+        msgEl.textContent = 'Password must be at least 6 characters.';
+        return;
+      }
+      if (p1 !== p2) {
+        msgEl.textContent = 'Passwords do not match. Please enter the same password twice.';
+        return;
+      }
+      const res = await api('/api/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({ token: pendingResetToken, newPassword: p1 })
+      });
+      document.getElementById('fh-reset-pass1').value = '';
+      document.getElementById('fh-reset-pass2').value = '';
+      closeResetModal();
+      setAuthTab('login');
+      setMsg(res.message || 'Password updated! Please log in.', false);
+    } catch (e) {
+      msgEl.textContent = e.message;
+    }
+  }
+
   function logout() {
     stopSync(); disconnectVoice();
     cfg.token = ''; cfg.userId = ''; cfg.alias = ''; cfg.username = ''; cfg.activeGroupId = '';
     saveCfg(); renderAuth(); setMsg('Logged out.', false);
+  }
+
+  async function deleteAccount() {
+    try {
+      if (!cfg.token) return;
+      if (!confirm('Permanently delete your skipper account, boats, and owned events? This cannot be undone.')) return;
+      await api('/api/auth/me', { method: 'DELETE' });
+      logout();
+      setMsg('Your skipper account has been permanently deleted.', false);
+      if (typeof showToast === 'function') showToast('Account deleted');
+    } catch (e) {
+      setMsg(e.message);
+    }
   }
 
   async function loadMe() {
@@ -3540,6 +5341,8 @@ const FleetHub = (() => {
       myBoats = me.boats || [];
       if (!cfg.activeBoatId && myBoats.length > 0) cfg.activeBoatId = myBoats[0].id;
       saveCfg(); renderBoats(); renderAuth();
+      const initBoat = myBoats.find(b => b.id === cfg.activeBoatId);
+      if (initBoat) applyBoatSettings(initBoat.boat_config);
     } catch (e) { if (String(e.message).includes('401')) logout(); }
   }
 
@@ -3583,9 +5386,86 @@ const FleetHub = (() => {
     }
   }
 
+  const DEFAULT_BOAT_CONFIG = {
+    maxRudderDeg: 35,
+    chMode: 5,
+    chWpSel: 6,
+    chWpRec: 7,
+    chTrain: 8,
+    simEnabled: false,
+    heelRate: 3.2,
+    driftSpd: 0.5,
+    driftHdg: 90,
+    weatherHelm: 0.18,
+    leewayK: 8.0
+  };
+
+  function captureBoatSettings() {
+    return {
+      maxRudderDeg: Number(document.getElementById('maxRudSlider')?.value ?? 35),
+      chMode: Number(document.getElementById('chMode')?.value ?? 5),
+      chWpSel: Number(document.getElementById('chWpSel')?.value ?? 6),
+      chWpRec: Number(document.getElementById('chWpRec')?.value ?? 7),
+      chTrain: Number(document.getElementById('chTrain')?.value ?? 8),
+      simEnabled: Boolean(document.getElementById('simEnabledToggle')?.checked),
+      heelRate: Number(document.getElementById('heelRateSlider')?.value ?? 3.2),
+      driftSpd: Number(document.getElementById('driftSpdSlider')?.value ?? 0.5),
+      driftHdg: Number(document.getElementById('driftHdgSlider')?.value ?? 90),
+      weatherHelm: Number(document.getElementById('weatherHelmSlider')?.value ?? 0.18),
+      leewayK: Number(document.getElementById('leewayFactorSlider')?.value ?? 8.0)
+    };
+  }
+
+  function applyBoatSettings(rawCfg) {
+    const hasSaved = rawCfg && typeof rawCfg === 'object' && Object.keys(rawCfg).length > 0;
+    const c = Object.assign({}, DEFAULT_BOAT_CONFIG, hasSaved ? rawCfg : {});
+
+    const rudEl = document.getElementById('maxRudSlider');
+    if (rudEl) rudEl.value = c.maxRudderDeg;
+    if (typeof setMaxRudderAngle === 'function') setMaxRudderAngle(Number(c.maxRudderDeg));
+
+    if (document.getElementById('chMode')) document.getElementById('chMode').value = String(c.chMode);
+    if (document.getElementById('chWpSel')) document.getElementById('chWpSel').value = String(c.chWpSel);
+    if (document.getElementById('chWpRec')) document.getElementById('chWpRec').value = String(c.chWpRec);
+    if (document.getElementById('chTrain')) document.getElementById('chTrain').value = String(c.chTrain);
+
+    const inServerSim = window.isServerSimEventActive && window.isServerSimEventActive();
+    if (typeof setSimModeEnabled === 'function' && !isStandaloneSim && !inServerSim) {
+      setSimModeEnabled(Boolean(c.simEnabled));
+    }
+
+    const heelEl = document.getElementById('heelRateSlider');
+    if (heelEl) heelEl.value = c.heelRate;
+    if (typeof setHeelRate === 'function') setHeelRate(Number(c.heelRate));
+
+    if (!inServerSim) {
+      const dSpdEl = document.getElementById('driftSpdSlider');
+      if (dSpdEl) dSpdEl.value = c.driftSpd;
+      if (typeof setDriftSpeed === 'function') setDriftSpeed(Number(c.driftSpd));
+
+      const dHdgEl = document.getElementById('driftHdgSlider');
+      if (dHdgEl) dHdgEl.value = c.driftHdg;
+      if (typeof setDriftHeading === 'function') setDriftHeading(Number(c.driftHdg));
+    }
+
+    const whEl = document.getElementById('weatherHelmSlider');
+    if (whEl) whEl.value = c.weatherHelm;
+    if (typeof setWeatherHelmGain === 'function') setWeatherHelmGain(Number(c.weatherHelm));
+
+    const leeEl = document.getElementById('leewayFactorSlider');
+    if (leeEl) leeEl.value = c.leewayK;
+    if (typeof setLeewayFactor === 'function') setLeewayFactor(Number(c.leewayK));
+
+    if (typeof pushSimParamsToEsp === 'function') pushSimParamsToEsp();
+  }
+
   function renderBoats() {
     const sel = document.getElementById('fh-boat-select');
+    const saveBtn = document.getElementById('fh-btn-save-boat');
+    const delBtn = document.getElementById('fh-btn-del-boat');
+    const colorInp = document.getElementById('fh-boat-color');
     if (!sel) return;
+
     sel.innerHTML = '<option value="">-- Select My Boat --</option>';
     myBoats.forEach(b => {
       const opt = document.createElement('option');
@@ -3593,11 +5473,80 @@ const FleetHub = (() => {
       if (b.id === cfg.activeBoatId) opt.selected = true;
       sel.appendChild(opt);
     });
+
+    const activeBoat = myBoats.find(b => b.id === cfg.activeBoatId);
+    if (saveBtn) saveBtn.disabled = !activeBoat;
+    if (delBtn) delBtn.disabled = !activeBoat;
+    if (activeBoat && colorInp && activeBoat.hull_color) {
+      colorInp.value = activeBoat.hull_color;
+    }
   }
 
   function selectBoat(boatId) {
-    cfg.activeBoatId = boatId; saveCfg();
+    cfg.activeBoatId = boatId;
+    saveCfg();
+    const activeBoat = myBoats.find(b => b.id === boatId);
+    const colorInp = document.getElementById('fh-boat-color');
+    if (activeBoat) {
+      if (colorInp) colorInp.value = activeBoat.hull_color || '#00E5FF';
+      applyBoatSettings(activeBoat.boat_config);
+      const hasSaved = activeBoat.boat_config && Object.keys(activeBoat.boat_config).length > 0;
+      setMsg(
+        hasSaved
+          ? ('Restored saved settings & color for "' + activeBoat.boat_name + '".')
+          : ('Loaded default settings for "' + activeBoat.boat_name + '".'),
+        false
+      );
+    } else {
+      if (colorInp) colorInp.value = '#00E5FF';
+      applyBoatSettings(null);
+    }
+    renderBoats();
+    window.REGATTA_STATE.spawnedForGroup = '';
+    if (cfg.activeGroupId) {
+      const gCur = activeGroupsCache.find(x => x.id === cfg.activeGroupId);
+      if (gCur && gCur.mode === 'sim' && Date.now() < (new Date(gCur.start_time).getTime() + Number(gCur.duration_mins || 60) * 60000)) {
+        spawnBoatInPrestartZone(gCur.id, true);
+      }
+    }
     if (syncActive) { stopSync(); startSync(); }
+  }
+
+  async function saveCurrentBoat() {
+    try {
+      setMsg('');
+      if (!cfg.activeBoatId) return setMsg('Select a boat from the dropdown first.');
+      const hullColor = document.getElementById('fh-boat-color')?.value || '#00E5FF';
+      const boatConfig = captureBoatSettings();
+      const updated = await api('/api/auth/boats/' + cfg.activeBoatId, {
+        method: 'PATCH',
+        body: JSON.stringify({ hullColor, boatConfig })
+      });
+      const idx = myBoats.findIndex(b => b.id === cfg.activeBoatId);
+      if (idx >= 0) myBoats[idx] = updated;
+      renderBoats();
+      setMsg('Saved settings & color for "' + updated.boat_name + '".', false);
+      if (typeof showToast === 'function') showToast('Boat settings saved');
+    } catch (e) { setMsg(e.message); }
+  }
+
+  async function deleteCurrentBoat() {
+    try {
+      setMsg('');
+      if (!cfg.activeBoatId) return setMsg('Select a boat from the dropdown first.');
+      const target = myBoats.find(b => b.id === cfg.activeBoatId);
+      const label = target ? target.boat_name : 'this boat';
+      if (!confirm('Delete "' + label + '" permanently?')) return;
+
+      await api('/api/auth/boats/' + cfg.activeBoatId, { method: 'DELETE' });
+      myBoats = myBoats.filter(b => b.id !== cfg.activeBoatId);
+      cfg.activeBoatId = myBoats.length > 0 ? myBoats[0].id : '';
+      saveCfg();
+      renderBoats();
+      selectBoat(cfg.activeBoatId);
+      setMsg('Deleted boat "' + label + '".', false);
+      if (typeof showToast === 'function') showToast('Boat deleted');
+    } catch (e) { setMsg(e.message); }
   }
 
   async function addBoat() {
@@ -3605,10 +5554,15 @@ const FleetHub = (() => {
       const boatName = (document.getElementById('fh-boat-name').value || '').trim();
       const hullColor = document.getElementById('fh-boat-color').value || '#00E5FF';
       if (!boatName) return setMsg('Enter a boat name.');
-      const created = await api('/api/auth/boats', { method: 'POST', body: JSON.stringify({ boatName, hullColor }) });
+      const created = await api('/api/auth/boats', {
+        method: 'POST',
+        body: JSON.stringify({ boatName, hullColor, boatConfig: {} })
+      });
       cfg.activeBoatId = created.id;
       document.getElementById('fh-boat-name').value = '';
-      await loadMe(); setMsg('Added boat "' + created.boat_name + '".', false);
+      await loadMe();
+      selectBoat(created.id);
+      setMsg('Added boat "' + created.boat_name + '" with default settings.', false);
     } catch (e) { setMsg(e.message); }
   }
 
@@ -3619,13 +5573,25 @@ const FleetHub = (() => {
       renderActiveGroupMeta();
 
       const dSel = document.getElementById('fh-discover-select');
-      dSel.innerHTML = '<option value="">-- Browse Listed Events --</option>';
+      const prevManageId = dSel.value;
+      dSel.innerHTML = '<option value="">-- Select or Browse Events --</option>';
+      activeGroupsCache.forEach(g => {
+        const opt = document.createElement('option');
+        opt.value = g.id;
+        opt.dataset.role = g.my_role;
+        opt.textContent = g.name + ' [' + g.group_type + '] (' + g.my_role.toUpperCase() + ')';
+        if (g.id === prevManageId) opt.selected = true;
+        dSel.appendChild(opt);
+      });
       (ov.discoverGroups || []).forEach(g => {
         const opt = document.createElement('option');
         opt.value = g.id;
+        opt.dataset.role = 'none';
         opt.textContent = g.name + ' [' + g.group_type + '] (Owner: ' + g.owner_alias + ')';
+        if (g.id === prevManageId) opt.selected = true;
         dSel.appendChild(opt);
       });
+      onManageEventChange();
 
       const aSel = document.getElementById('fh-active-select');
       aSel.innerHTML = '<option value="">-- Select Approved Event --</option>';
@@ -3692,14 +5658,59 @@ const FleetHub = (() => {
     };
   }
 
+  function syncParticipantsBtnVisibility() {
+    const btn = document.getElementById('fh-btn-participants');
+    if (!btn) return;
+    const hasEvent = Boolean(document.getElementById('fh-discover-select')?.value);
+    btn.style.display = hasEvent ? '' : 'none';
+  }
+
+  function onManageEventChange() {
+    syncParticipantsBtnVisibility();
+    const dSel = document.getElementById('fh-discover-select');
+    const editBtn = document.getElementById('fh-btn-edit-event');
+
+    const joinBtn = document.getElementById('fh-btn-req-join');
+    const invRow = document.getElementById('fh-invite-row');
+    const metaEl = document.getElementById('fh-manage-meta');
+    if (!dSel) return;
+
+    const selId = dSel.value;
+    const opt = dSel.options[dSel.selectedIndex];
+    const role = opt ? (opt.dataset.role || 'none') : 'none';
+
+    if (!selId) {
+      syncParticipantsBtnVisibility();
+    if (editBtn) editBtn.style.display = 'none';
+      if (joinBtn) joinBtn.style.display = 'none';
+      if (invRow) invRow.style.display = 'none';
+      if (metaEl) metaEl.textContent = 'Select an event above to edit, request join, or send invites.';
+      return;
+    }
+
+    const isAdmin = (role === 'owner' || role === 'admin');
+    syncParticipantsBtnVisibility();
+    if (editBtn) editBtn.style.display = isAdmin ? 'inline-block' : 'none';
+    if (invRow) invRow.style.display = isAdmin ? 'flex' : 'none';
+    if (joinBtn) joinBtn.style.display = (role === 'none') ? 'inline-block' : 'none';
+    if (metaEl) {
+      metaEl.textContent = isAdmin
+        ? 'You manage this event (' + role.toUpperCase() + ').'
+        : (role === 'member' ? 'You are an approved member of this event.' : 'Public event — request to join.');
+    }
+  }
+
   function openCreateModal(isEdit = false) {
     // if (!cfg.token) return setMsg('Log in to your skipper account first.');
     document.getElementById('fhm-err').textContent = '';
-    const existing = isEdit ? activeGroupsCache.find(x => x.id === cfg.activeGroupId) : null;
+    const manageId = document.getElementById('fh-discover-select')?.value || cfg.activeGroupId;
+    const existing = isEdit ? activeGroupsCache.find(x => x.id === manageId) : null;
     editingGroupId = existing ? existing.id : null;
 
     document.getElementById('fhm-modal-title').textContent = existing ? 'EDIT EVENT' : 'CREATE EVENT';
     document.getElementById('fhm-submit-btn').textContent = existing ? 'Save Event Changes' : 'Create Event';
+    const delBtn = document.getElementById('fhm-delete-btn');
+    if (delBtn) delBtn.style.display = (existing && existing.my_role === 'owner') ? 'inline-block' : 'none';
     document.getElementById('fhm-name').value = existing ? (existing.name || '') : '';
     const descEl = document.getElementById('fhm-desc');
     descEl.value = existing ? (existing.description || '') : '';
@@ -3714,6 +5725,11 @@ const FleetHub = (() => {
     document.getElementById('fhm-date').value = dt.date;
     document.getElementById('fhm-time').value = dt.time;
     document.getElementById('fhm-duration').value = existing ? (existing.duration_mins || 60) : 60;
+    const recIntEl = document.getElementById('fhm-recur-interval');
+    const recCntEl = document.getElementById('fhm-recur-count');
+    if (recIntEl) recIntEl.value = 'none';
+    if (recCntEl) { recCntEl.value = '3'; recCntEl.style.display = 'none'; }
+    syncRecurrenceVisibility();
 
     const mapBox = document.getElementById('fhm-mini-map');
     if (existing && existing.mode === 'real' && existing.location_lat != null && existing.location_lon != null) {
@@ -3760,11 +5776,298 @@ const FleetHub = (() => {
     }
   }
 
+  function closeParticipantsModal() {
+    const m = document.getElementById('fh-participants-modal');
+    if (m) m.style.display = 'none';
+  }
+
+  function getActiveMatchInfo(g) {
+    if (!g || g.group_type !== 'match_race' || !g.match_race_cfg?.bracket) return null;
+    const br = g.match_race_cfg.bracket;
+    const allLists = [...(br.groups || []), ...(br.rounds || [])];
+    for (const sec of allLists) {
+      for (const m of (sec.matches || [])) {
+        if (m.id === br.activeMatchId || m.status === 'active') return { stage: sec.name, match: m, bracket: br };
+      }
+    }
+    return { stage: '', match: null, bracket: br };
+  }
+
+  function getMyMatchRaceRole(g) {
+    const info = getActiveMatchInfo(g);
+    if (!info || !info.match) return null;
+    const myBId = String(cfg.activeBoatId || '');
+    const myUId = String(cfg.userId || '');
+    const myAlias = String(cfg.alias || '').toLowerCase();
+    const y = info.match.yellow;
+    const b = info.match.blue;
+    if (y && ((myBId && String(y.boatId) === myBId) || (myUId && String(y.userId) === myUId) || (myAlias && String(y.alias || '').toLowerCase() === myAlias))) return 'yellow';
+    if (b && ((myBId && String(b.boatId) === myBId) || (myUId && String(b.userId) === myUId) || (myAlias && String(b.alias || '').toLowerCase() === myAlias))) return 'blue';
+    return 'spectator';
+  }
+
+  window.isMatchRaceSpectator = function() {
+    const g = activeGroupsCache.find(x => x.id === cfg.activeGroupId);
+    if (!g || g.group_type !== 'match_race') return false;
+    return getMyMatchRaceRole(g) === 'spectator';
+  };
+
+  window.isMatchRacePreReleaseHold = function() {
+    const g = activeGroupsCache.find(x => x.id === cfg.activeGroupId);
+    if (!g || g.group_type !== 'match_race') return false;
+    const info = getActiveMatchInfo(g);
+    if (!info || !info.match || !info.match.matchStartTime) return false;
+    const secToStart = (new Date(info.match.matchStartTime).getTime() - Date.now()) / 1000;
+    return secToStart > 300;
+  };
+
+  window.getActiveMatchPeerFilter = function() {
+    const g = activeGroupsCache.find(x => x.id === cfg.activeGroupId);
+    if (!g || g.group_type !== 'match_race') return null;
+    const info = getActiveMatchInfo(g);
+    if (!info || !info.match) return null;
+    const allowed = [];
+    if (info.match.yellow) allowed.push(info.match.yellow);
+    if (info.match.blue) allowed.push(info.match.blue);
+    return allowed;
+  };
+
+  async function recordMatchRaceBoatFinish(groupId, matchId, boatId) {
+    if (!groupId || !matchId || !boatId) return;
+    try {
+      const res = await api('/api/groups/' + groupId + '/match-race/finish-boat', {
+        method: 'POST', body: JSON.stringify({ matchId, boatId })
+      });
+      if (res.group) {
+        const idx = activeGroupsCache.findIndex(x => x.id === groupId);
+        if (idx >= 0) activeGroupsCache[idx] = res.group;
+        applyGroupConfig(res.group);
+      }
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'GROUP_SETTINGS_UPDATED' }));
+      if (res.bothFinished) {
+        setMsg('Heat ' + matchId + ' complete! Next heat boats dropped for T-5:00 entry.', false);
+      } else {
+        setMsg('Finished heat ' + matchId + ' — waiting for opponent to finish.', false);
+      }
+    } catch (e) {
+      setMsg('Match finish error: ' + e.message);
+    }
+  }
+
+  async function generateMatchRaceCup(groupId) {
+    const gid = groupId || document.getElementById('fh-discover-select')?.value || cfg.activeGroupId;
+    if (!gid) return;
+    try {
+      const res = await api('/api/groups/' + gid + '/match-race/generate', { method: 'POST' });
+      if (res.group) {
+        const idx = activeGroupsCache.findIndex(x => x.id === gid);
+        if (idx >= 0) activeGroupsCache[idx] = res.group;
+        applyGroupConfig(res.group);
+      }
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'GROUP_SETTINGS_UPDATED' }));
+      setMsg('Match-Race Cup formed!', false);
+      if (document.getElementById('fh-participants-modal')?.style.display === 'flex') openParticipantsModal(gid, 'cup');
+    } catch (e) { setMsg('Cup error: ' + e.message); }
+  }
+
+  async function activateMatchRaceHeat(groupId, matchId) {
+    if (!groupId || !matchId) return;
+    try {
+      const res = await api('/api/groups/' + groupId + '/match-race/activate', {
+        method: 'POST', body: JSON.stringify({ matchId })
+      });
+      if (res.group) {
+        const idx = activeGroupsCache.findIndex(x => x.id === groupId);
+        if (idx >= 0) activeGroupsCache[idx] = res.group;
+        applyGroupConfig(res.group);
+      }
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'GROUP_SETTINGS_UPDATED' }));
+      setMsg('Match ' + matchId + ' is now ON WATER.', false);
+      if (cfg.activeGroupId === groupId) spawnBoatInPrestartZone(groupId, true);
+      if (document.getElementById('fh-participants-modal')?.style.display === 'flex') openParticipantsModal(groupId, 'cup');
+    } catch (e) { setMsg('Activate match error: ' + e.message); }
+  }
+
+  async function advanceMatchRaceWinner(groupId, matchId, winnerBoatId) {
+    if (!groupId || !matchId || !winnerBoatId) return;
+    try {
+      const res = await api('/api/groups/' + groupId + '/match-race/advance', {
+        method: 'POST', body: JSON.stringify({ matchId, winnerBoatId })
+      });
+      if (res.group) {
+        const idx = activeGroupsCache.findIndex(x => x.id === groupId);
+        if (idx >= 0) activeGroupsCache[idx] = res.group;
+        applyGroupConfig(res.group);
+      }
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'GROUP_SETTINGS_UPDATED' }));
+      setMsg('Match ' + matchId + ' recorded & bracket updated!', false);
+      if (document.getElementById('fh-participants-modal')?.style.display === 'flex') openParticipantsModal(groupId, 'cup');
+    } catch (e) { setMsg('Advance match error: ' + e.message); }
+  }
+
+  function renderCupScheduleHtml(grp) {
+    const mr = grp.match_race_cfg || {};
+    const br = mr.bracket;
+    const canManage = (grp.owner_id === cfg.userId || grp.my_role === 'owner' || grp.my_role === 'admin' || (mr.umpire_mode === 'user' && mr.umpire_username === cfg.alias));
+    let html = '';
+    if (br.champion) {
+      html += '<div style="background:rgba(52,199,89,0.16);border:1px solid #34C759;border-radius:8px;padding:8px 10px;margin-bottom:8px;color:#34C759;font-weight:800;">CUP CHAMPION: ' + esc(br.champion.boatName) + ' (' + esc(br.champion.alias) + ')</div>';
+    }
+    function renderMatchBox(m) {
+      const isLive = (m.id === br.activeMatchId || m.status === 'active');
+      const borderCol = isLive ? '#FF9500' : 'var(--g-border)';
+      const yName = m.yellow ? (esc(m.yellow.boatName) + ' (' + esc(m.yellow.alias) + ')') : (m.seedY || 'TBD');
+      const bName = m.blue ? (esc(m.blue.boatName) + ' (' + esc(m.blue.alias) + ')') : (m.seedB || 'TBD');
+      const yWin = m.winner && m.yellow && m.winner.boatId === m.yellow.boatId;
+      const bWin = m.winner && m.blue && m.winner.boatId === m.blue.boatId;
+      let box = '<div style="border:1.5px solid ' + borderCol + ';border-radius:6px;padding:6px 8px;margin-bottom:6px;background:rgba(11,20,32,0.85);">' +
+        '<div style="display:flex;justify-content:space-between;font-size:10px;margin-bottom:4px;"><strong style="color:#93C5FD;">' + esc(m.id) + '</strong>' +
+        (isLive ? '<span style="color:#FF9500;font-weight:800;">ON WATER</span>' : (m.status === 'completed' ? '<span style="color:#34C759;font-weight:700;">DONE</span>' : '<span class="fh-muted">QUEUED</span>')) + '</div>' +
+        '<div style="color:' + (yWin ? '#34C759' : '#FACC15') + ';font-weight:' + (yWin ? '800' : '600') + ';">Y (Stbd): ' + yName + (yWin ? ' ★' : '') + '</div>' +
+        '<div style="color:' + (bWin ? '#34C759' : '#38BDF8') + ';font-weight:' + (bWin ? '800' : '600') + ';">B (Port): ' + bName + (bWin ? ' ★' : '') + '</div>';
+      if (canManage && m.yellow && m.blue) {
+        box += '<div class="fh-row" style="margin-top:6px;gap:4px;">';
+        if (!isLive) box += '<button class="fh-btn sec" style="padding:3px 6px;font-size:10px;" type="button" onclick="FleetHub.activateMatchRaceHeat(\'' + grp.id + '\',\'' + m.id + '\')">Start Match</button>';
+        if (m.status !== 'completed') {
+          box += '<button class="fh-btn sec" style="padding:3px 6px;font-size:10px;" type="button" onclick="FleetHub.advanceMatchRaceWinner(\'' + grp.id + '\',\'' + m.id + '\',\'' + esc(m.yellow.boatId) + '\')">Y Wins</button>';
+          box += '<button class="fh-btn sec" style="padding:3px 6px;font-size:10px;" type="button" onclick="FleetHub.advanceMatchRaceWinner(\'' + grp.id + '\',\'' + m.id + '\',\'' + esc(m.blue.boatId) + '\')">B Wins</button>';
+        }
+        box += '</div>';
+      }
+      return box + '</div>';
+    }
+    if (Array.isArray(br.groups) && br.groups.length) {
+      html += '<div style="font-weight:800;color:var(--cyan);font-size:12px;margin:6px 0;">GROUP STAGE RACES</div><div class="fh-bracket-grid">';
+      br.groups.forEach(pool => {
+        const wins = {};
+        (pool.boats || []).forEach(b => { wins[b.boatId] = 0; });
+        (pool.matches || []).forEach(m => { if (m.winner) wins[m.winner.boatId] = (wins[m.winner.boatId] || 0) + 1; });
+        const standings = [...(pool.boats || [])].sort((a, b) => (wins[b.boatId] || 0) - (wins[a.boatId] || 0));
+        html += '<div class="fh-bracket-col"><div style="font-weight:800;color:#93C5FD;margin-bottom:4px;">' + esc(pool.name) + '</div>' +
+          '<div class="fh-muted" style="font-size:11px;margin-bottom:6px;">' + standings.map((b, i) => '#' + (i + 1) + ' ' + esc(b.boatName) + ' (' + (wins[b.boatId] || 0) + 'W)').join(' · ') + '</div>';
+        (pool.matches || []).forEach(m => { html += renderMatchBox(m); });
+        html += '</div>';
+      });
+      html += '</div>';
+    }
+    if (Array.isArray(br.rounds) && br.rounds.length) {
+      html += '<div style="font-weight:800;color:var(--cyan);font-size:12px;margin:10px 0 6px;">KNOCKOUT STAGE (' + esc(br.format || 'CUP') + ')</div><div class="fh-bracket-grid">';
+      br.rounds.forEach(rnd => {
+        html += '<div class="fh-bracket-col"><div style="font-weight:800;color:#93C5FD;margin-bottom:6px;">' + esc(rnd.name) + '</div>';
+        (rnd.matches || []).forEach(m => { html += renderMatchBox(m); });
+        html += '</div>';
+      });
+      html += '</div>';
+    }
+    return html;
+  }
+
+  async function openParticipantsModal(forcedGroupId, forcedTab) {
+    const m = document.getElementById('fh-participants-modal');
+    const titleEl = document.getElementById('fh-part-title');
+    const sumEl = document.getElementById('fh-part-summary');
+    const tbody = document.getElementById('fh-part-body');
+    const tableWrap = tbody ? tbody.closest('div') : null;
+    if (!m || !tbody) return;
+
+    const groupId = forcedGroupId || document.getElementById('fh-discover-select')?.value;
+    if (!groupId) { setMsg('Select an event in Card 2 first.'); return; }
+
+    let grp = activeGroupsCache.find(x => x.id === groupId);
+    if (titleEl) titleEl.textContent = 'Participants · ' + (grp ? grp.name : 'Event');
+    if (sumEl) sumEl.textContent = 'Loading...';
+    m.style.display = 'flex';
+
+    const oldCupDiv = document.getElementById('fh-part-cup-view');
+    if (oldCupDiv) oldCupDiv.remove();
+
+    try {
+      const data = await api('/api/groups/' + groupId + '/participants');
+      if (data.group) {
+        grp = data.group;
+        const idx = activeGroupsCache.findIndex(x => x.id === groupId);
+        if (idx >= 0) activeGroupsCache[idx] = grp;
+        applyGroupConfig(grp);
+      }
+
+      const mr = grp?.match_race_cfg || {};
+      const hasCup = grp?.group_type === 'match_race' && mr.bracket && ((mr.bracket.groups && mr.bracket.groups.length) || (mr.bracket.rounds && mr.bracket.rounds.length));
+      const viewMode = forcedTab || (hasCup ? 'cup' : 'roster');
+
+      if (hasCup) {
+        if (titleEl) titleEl.textContent = 'Match-Race Cup · ' + grp.name;
+        const navHtml = '<div class="fh-row" style="margin-bottom:6px;gap:6px;">' +
+          '<button class="fh-btn ' + (viewMode === 'cup' ? '' : 'sec') + '" style="padding:4px 9px;font-size:11px;" type="button" onclick="FleetHub.openParticipantsModal(\'' + groupId + '\',\'cup\')">Cup Races &amp; Bracket</button>' +
+          '<button class="fh-btn ' + (viewMode === 'roster' ? '' : 'sec') + '" style="padding:4px 9px;font-size:11px;" type="button" onclick="FleetHub.openParticipantsModal(\'' + groupId + '\',\'roster\')">Skipper Roster</button>' +
+        '</div>';
+
+        if (viewMode === 'cup') {
+          if (sumEl) sumEl.innerHTML = navHtml + 'Format: <strong>' + esc(mr.bracket.format || 'Match-Race Cup') + '</strong> · RRS ' + esc(mr.rrs_edition || '2025-2028');
+          if (tableWrap) tableWrap.style.display = 'none';
+          const cupDiv = document.createElement('div');
+          cupDiv.id = 'fh-part-cup-view';
+          cupDiv.style.maxHeight = '380px';
+          cupDiv.style.overflowY = 'auto';
+          cupDiv.innerHTML = renderCupScheduleHtml(grp);
+          tableWrap.parentNode.insertBefore(cupDiv, tableWrap);
+          return;
+        }
+      }
+      if (tableWrap) tableWrap.style.display = '';
+
+      const list = data.participants || [];
+      const order = { APPROVED: 1, PENDING: 2, PENDING_INVITE: 3, DECLINED: 4, REJECTED: 5 };
+      list.sort((a, b) => (order[a.status] || 9) - (order[b.status] || 9) || String(a.alias).localeCompare(String(b.alias)));
+
+      const approvedCnt = list.filter(x => x.status === 'APPROVED').length;
+      const pendingCnt = list.filter(x => x.status === 'PENDING' || x.status === 'PENDING_INVITE').length;
+      const declinedCnt = list.filter(x => x.status === 'DECLINED' || x.status === 'REJECTED').length;
+
+      let headerExtra = hasCup
+        ? '<div class="fh-row" style="margin-bottom:6px;gap:6px;"><button class="fh-btn sec" style="padding:4px 9px;font-size:11px;" type="button" onclick="FleetHub.openParticipantsModal(\'' + groupId + '\',\'cup\')">Cup Races &amp; Bracket</button><button class="fh-btn" style="padding:4px 9px;font-size:11px;" type="button" onclick="FleetHub.openParticipantsModal(\'' + groupId + '\',\'roster\')">Skipper Roster</button></div>'
+        : '';
+
+      const canManage = grp && (grp.owner_id === cfg.userId || grp.my_role === 'owner' || grp.my_role === 'admin');
+      if (grp?.group_type === 'match_race' && !hasCup && canManage && approvedCnt >= 2) {
+        headerExtra += '<div class="fh-row" style="margin-bottom:6px;"><button class="fh-btn" style="padding:4px 9px;font-size:11px;" type="button" onclick="FleetHub.generateMatchRaceCup(\'' + groupId + '\')">Form Match-Race Cup Now (' + approvedCnt + ' Boats)</button></div>';
+      }
+
+      if (sumEl) sumEl.innerHTML = headerExtra + approvedCnt + ' Approved · ' + pendingCnt + ' Pending · ' + declinedCnt + ' Declined / Rejected';
+
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="4" class="fh-muted">No skippers found for this event.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = list.map(p => {
+        let badgeStyle = 'background:rgba(52,199,89,0.18);color:#34C759;border:1px solid #34C759;';
+        let label = 'Approved';
+        if (p.status === 'PENDING') { badgeStyle = 'background:rgba(255,149,0,0.18);color:#FF9500;border:1px solid #FF9500;'; label = 'Pending Approval'; }
+        else if (p.status === 'PENDING_INVITE') { badgeStyle = 'background:rgba(255,149,0,0.18);color:#FF9500;border:1px solid #FF9500;'; label = 'Invited (Pending)'; }
+        else if (p.status === 'DECLINED') { badgeStyle = 'background:rgba(255,59,48,0.18);color:#FF3B30;border:1px solid #FF3B30;'; label = 'Declined'; }
+        else if (p.status === 'REJECTED') { badgeStyle = 'background:rgba(255,59,48,0.18);color:#FF3B30;border:1px solid #FF3B30;'; label = 'Rejected'; }
+        const dot = '<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:' + esc(p.hullColor || '#00C7BE') + ';margin-right:6px;border:1px solid #FFF;vertical-align:middle;"></span>';
+        return '<tr><td><strong>' + esc(p.alias) + '</strong></td><td>' + dot + esc(p.boatName || '-') + '</td><td>' + esc(String(p.role || 'member').toUpperCase()) + '</td><td><span style="padding:2px 6px;border-radius:4px;font-size:10px;font-weight:700;' + badgeStyle + '">' + label + '</span></td></tr>';
+      }).join('');
+    } catch (e) {
+      if (sumEl) sumEl.textContent = 'Failed to load.';
+      tbody.innerHTML = '<tr><td colspan="4" class="fh-muted" style="color:#FF3B30;">' + esc(e.message) + '</td></tr>';
+    }
+  }
+
   function closeCreateModal() {
     document.getElementById('fh-create-modal').classList.remove('open');
   }
 
+  function syncRecurrenceVisibility() {
+    const box = document.getElementById('fhm-recur-box');
+    if (!box) return;
+    const isMatch = document.getElementById('fhm-group-type')?.value === 'match_race';
+    box.style.display = (!editingGroupId && !isMatch) ? 'block' : 'none';
+  }
+
   function onModalTypeChange() {
+    syncRecurrenceVisibility();
     const t = document.getElementById('fhm-group-type').value;
     document.getElementById('fhm-mr-box').style.display = (t === 'match_race') ? 'block' : 'none';
   }
@@ -3812,6 +6115,50 @@ const FleetHub = (() => {
     };
   }
 
+  async function deleteEditingEvent() {
+    const errEl = document.getElementById('fhm-err');
+    try {
+      if (!editingGroupId) return;
+      if (!confirm('Delete this event permanently? Active telemetry and voice sessions will end immediately.')) return;
+      errEl.textContent = '';
+
+      if (cfg.hubUrl && cfg.token) {
+        await api('/api/groups/' + editingGroupId, { method: 'DELETE' });
+      }
+
+      if (cfg.activeGroupId === editingGroupId) {
+        stopSync();
+        disconnectVoice();
+        peers = {};
+        renderRoster();
+        cfg.activeGroupId = '';
+        saveCfg();
+      }
+
+      const deletedId = editingGroupId;
+      editingGroupId = null;
+      activeGroupsCache = activeGroupsCache.filter(x => x.id !== deletedId);
+
+      ['fh-discover-select', 'fh-active-select'].forEach(selId => {
+        const sel = document.getElementById(selId);
+        if (!sel) return;
+        Array.from(sel.options).forEach(opt => {
+          if (opt.value === deletedId) opt.remove();
+        });
+        if (sel.value === deletedId) sel.value = '';
+      });
+
+      onManageEventChange();
+      renderActiveGroupMeta();
+      closeCreateModal();
+      setMsg('Event deleted and session ended.', false);
+      if (typeof showToast === 'function') showToast('Event deleted');
+      await refreshAll();
+    } catch (e) {
+      if (errEl) errEl.textContent = e.message;
+    }
+  }
+
   async function submitCreateModal() {
     const errEl = document.getElementById('fhm-err');
     try {
@@ -3840,6 +6187,8 @@ const FleetHub = (() => {
       const timePart = document.getElementById('fhm-time').value || '12:00';
       const startTime = datePart ? new Date(datePart + 'T' + timePart).toISOString() : new Date().toISOString();
       const durationMins = Math.max(5, Number(document.getElementById('fhm-duration').value || 60));
+      const recurrenceInterval = document.getElementById('fhm-recur-interval')?.value || 'none';
+      const recurrenceCount = Math.min(50, Math.max(2, Number(document.getElementById('fhm-recur-count')?.value || 2)));
 
       const windAlign = document.getElementById('fhm-wind-align').value;
       const baseTwd = Number(document.getElementById('fhm-twd').value || 315);
@@ -3891,7 +6240,7 @@ const FleetHub = (() => {
         locationName,
         locationLat: mode === 'real' ? modalPlaceGeo.lat : null,
         locationLon: mode === 'real' ? modalPlaceGeo.lon : null,
-        startTime, durationMins, sharedTelemetry,
+        startTime, durationMins, recurrenceInterval, recurrenceCount, sharedTelemetry,
         simWeather: {
           wind_align: windAlign, base_twd: baseTwd, base_tws: baseTws, max_gust_tws: maxGustTws,
           drift_speed: driftSpeed, drift_heading: driftHeading
@@ -3956,10 +6305,11 @@ const FleetHub = (() => {
 
   async function sendInvite() {
     try {
-      if (!cfg.activeGroupId) return setMsg('Select an active event you own or admin first.');
+      const targetGroupId = document.getElementById('fh-discover-select')?.value;
+      if (!targetGroupId) return setMsg('Select an event you own or admin in Card 2 first.');
       const target = (document.getElementById('fh-invite-user').value || '').trim();
       if (!target) return setMsg('Enter a skipper username or alias.');
-      await api('/api/groups/' + cfg.activeGroupId + '/invite', { method: 'POST', body: JSON.stringify({ target }) });
+      await api('/api/groups/' + targetGroupId + '/invite', { method: 'POST', body: JSON.stringify({ target }) });
       document.getElementById('fh-invite-user').value = '';
       setMsg('Invitation sent to ' + target + '.', false);
       await refreshAll();
@@ -3993,23 +6343,39 @@ const FleetHub = (() => {
   }
 
   function selectActiveGroup(groupId) {
+    const selG = activeGroupsCache.find(x => x.id === groupId);
+    if (selG && selG.group_type === 'match_race' && window.PRESTART_AI) {
+      window.PRESTART_AI.mrEnteredPrestart = false;
+      window.PRESTART_AI.ocs = false;
+    }
     cfg.activeGroupId = groupId;
     saveCfg();
     peers = {};
     renderRoster();
     renderActiveGroupMeta();
     const g = activeGroupsCache.find(x => x.id === groupId);
-    if (g) applyGroupConfig(g);
+    if (g) {
+      window.REGATTA_STATE.spawnedForGroup = '';
+      window.REGATTA_STATE.groupId = '';
+      applyGroupConfig(g);
+    }
+    updateRaceClock();
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'JOIN_GROUP', groupId: cfg.activeGroupId, boatId: cfg.activeBoatId || null }));
     }
     if (lkRoom) { disconnectVoice(); connectVoice(); }
   }
 
+  let lastSeriesLoadMs = 0;
   function renderActiveGroupMeta() {
+    syncParticipantsBtnVisibility();
+    if (Date.now() - lastSeriesLoadMs > 2500) {
+      lastSeriesLoadMs = Date.now();
+      if (typeof loadFleetSeriesScoreboard === 'function') loadFleetSeriesScoreboard();
+    }
     const el = document.getElementById('fh-active-meta');
     const descEl = document.getElementById('fh-active-desc');
-    const editBtn = document.getElementById('fh-btn-edit-event');
+
     const brCard = document.getElementById('fh-bracket-card');
     const brBody = document.getElementById('fh-bracket-body');
     const mrMeta = document.getElementById('fh-mr-meta');
@@ -4019,14 +6385,16 @@ const FleetHub = (() => {
     if (!g) {
       el.textContent = 'Select an approved event to stream telemetry & voice.';
       if (descEl) descEl.textContent = '';
-      if (editBtn) editBtn.style.display = 'none';
       if (brCard) brCard.style.display = 'none';
       return;
     }
 
-    if (editBtn) editBtn.style.display = (g.my_role === 'owner' || g.my_role === 'admin') ? 'inline-block' : 'none';
+
+    const startMs = g.start_time ? new Date(g.start_time).getTime() : Date.now();
+    const endMs = startMs + Number(g.duration_mins || 60) * 60000;
+    const isEnded = Date.now() >= endMs;
     const localStart = g.start_time ? new Date(g.start_time).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Now';
-    const dur = (g.duration_mins || 60) + ' min';
+    const dur = (g.duration_mins || 60) + ' min' + (isEnded ? ' [ENDED]' : '');
     const where = g.mode === 'sim'
       ? ('Simulated' + (g.one_design && g.one_design.enabled ? ' [ONE-TYPE]' : ''))
       : ('Venue: ' + (g.location_name || 'TBD'));
@@ -4055,11 +6423,39 @@ const FleetHub = (() => {
     }
   }
 
+  window.isServerSimEventActive = function() {
+    const g = activeGroupsCache.find(x => x.id === cfg.activeGroupId);
+    if (!g || g.mode !== 'sim') return false;
+    const endMs = g.start_time ? (new Date(g.start_time).getTime() + Number(g.duration_mins || 60) * 60000) : Infinity;
+    return Date.now() < endMs;
+  };
+
+  function syncSimBarVisibility() {
+    const bar = document.querySelector('.demo-bar');
+    if (!bar) return;
+    const lockSim = window.isServerSimEventActive && window.isServerSimEventActive();
+    bar.style.display = lockSim ? 'none' : '';
+    const dSpdEl = document.getElementById('driftSpdSlider');
+    const dHdgEl = document.getElementById('driftHdgSlider');
+    if (dSpdEl) dSpdEl.disabled = lockSim;
+    if (dHdgEl) dHdgEl.disabled = lockSim;
+  }
+
   function applyGroupConfig(grp) {
+    syncSimBarVisibility();
     if (!grp) return;
     const idx = activeGroupsCache.findIndex(x => x.id === grp.id);
     if (idx >= 0) activeGroupsCache[idx] = Object.assign({}, activeGroupsCache[idx], grp);
     renderActiveGroupMeta();
+    if (grp && grp.id === cfg.activeGroupId && grp.group_type === 'match_race') {
+      const info = getActiveMatchInfo(grp);
+      if (info && info.match) {
+        const expectedTag = grp.id + ':' + info.match.id;
+        if (window.REGATTA_STATE.spawnedForGroup !== expectedTag) {
+          spawnBoatInPrestartZone(grp.id, true);
+        }
+      }
+    }
 
     if (grp.mode === 'sim' && grp.sim_weather) {
       const sw = grp.sim_weather;
@@ -4136,6 +6532,7 @@ const FleetHub = (() => {
         const msg = JSON.parse(ev.data);
         if (msg.type === 'GROUP_JOINED' || msg.type === 'GROUP_CONFIG_SYNC') {
           applyGroupConfig(msg.group);
+          if (msg.group && msg.group.mode === 'sim') { spawnBoatInPrestartZone(msg.group.id, true); }
         } else if (msg.type === 'WEATHER_TICK') {
           if (window.DEMO_SIM) {
             if (msg.twd != null) window.DEMO_SIM.twd = Number(msg.twd);
@@ -4146,9 +6543,18 @@ const FleetHub = (() => {
         } else if (msg.type === 'FLEET_TELEMETRY' && msg.userId) {
           peers[msg.userId] = Object.assign({ updatedAt: Date.now() }, msg);
           renderRoster();
+          if (typeof renderRegattaScoreboard === 'function') renderRegattaScoreboard();
         } else if (msg.type === 'BOAT_LEFT' && msg.userId) {
           delete peers[msg.userId];
           renderRoster();
+        } else if (msg.type === 'EVENT_ENDED') {
+          stopSync();
+          disconnectVoice();
+          peers = {};
+          renderRoster();
+          setMsg(msg.reason || 'Event has ended.');
+          if (typeof showToast === 'function') showToast('Event ended');
+          refreshAll();
         } else if (msg.type === 'ERROR') {
           setMsg(msg.error || 'WebSocket error');
         }
@@ -4162,10 +6568,30 @@ const FleetHub = (() => {
 
   function pushLocalTelemetry() {
     if (!ws || ws.readyState !== WebSocket.OPEN || !cfg.activeGroupId) return;
+    if (window.isMatchRaceSpectator && window.isMatchRaceSpectator()) return;
+    const curGrp = activeGroupsCache.find(x => x.id === cfg.activeGroupId);
+    if (curGrp && curGrp.start_time) {
+      const endMs = new Date(curGrp.start_time).getTime() + Number(curGrp.duration_mins || 60) * 60000;
+      if (Date.now() >= endMs) {
+        stopSync();
+        disconnectVoice();
+        peers = {};
+        renderRoster();
+        setMsg('Event duration has ended.');
+        if (typeof showToast === 'function') showToast('Event ended');
+        refreshAll();
+        return;
+      }
+    }
     const st = window.latestBoatState || {};
+    const curBoat = myBoats.find(b => b.id === cfg.activeBoatId);
+    const regMetrics = getLocalRegattaMetrics();
     ws.send(JSON.stringify({
       type: 'TELEMETRY_UP',
       data: {
+        hullColor: getActiveBoatColor(),
+        boatName: curBoat ? curBoat.boat_name : undefined,
+        ...regMetrics,
         activeWp: (st.activeWp || 0) + 1,
         lat: st.lat || 0, lon: st.lon || 0,
         cog: st.cog || 0, hdg: st.hdg || 0,
@@ -4183,25 +6609,106 @@ const FleetHub = (() => {
     const countEl = document.getElementById('fh-peer-count');
     if (!tbody) return;
     const now = Date.now();
-    const active = Object.values(peers).filter(p => now - (p.updatedAt || 0) < 15000);
+    const active = Object.values(peers).filter(p => now - (p.updatedAt || 0) < 15000).map(p => ({
+      isSelf: false,
+      boatName: p.boatName || 'Boat',
+      hullColor: p.hullColor || '#00C7BE',
+      alias: p.alias || '-',
+      data: p.data || {}
+    }));
+
+    // Also include own boat when logged in and an active event is selected
+    if (cfg.userId && cfg.activeGroupId) {
+      const curBoat = myBoats.find(b => b.id === cfg.activeBoatId);
+      const sim = window.DEMO_SIM || {};
+      active.unshift({
+        isSelf: true,
+        boatName: curBoat ? curBoat.boat_name : (cfg.alias || 'My Boat'),
+        hullColor: getActiveBoatColor(),
+        alias: (cfg.alias || 'Me') + ' (You)',
+        data: {
+          sog: sim.sog ?? liveGps?.sog ?? 0,
+          hdg: sim.hdg ?? liveGps?.hdg ?? 0,
+          tws: sim.tws ?? 0,
+          vmg: sim.vmg ?? 0,
+          activeWp: ((window.REGATTA_STATE && window.REGATTA_STATE.active) ? (window.REGATTA_STATE.legIndex + 1) : ((sim.activeWp || 0) + 1))
+        }
+      });
+    }
+
     active.sort((a, b) => ((b.data && b.data.vmg) || 0) - ((a.data && a.data.vmg) || 0));
-    if (countEl) countEl.textContent = active.length + ' Peer' + (active.length === 1 ? '' : 's') + ' Online';
+    if (countEl) countEl.textContent = active.length + ' Boat' + (active.length === 1 ? '' : 's') + ' Online';
 
     if (!active.length) {
-      tbody.innerHTML = '<tr><td colspan="7" class="fh-muted">Waiting for peer boats in this event...</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" class="fh-muted">Select an approved event to view live fleet telemetry.</td></tr>';
       return;
     }
+
     tbody.innerHTML = active.map(b => {
       const d = b.data || {};
-      return '<tr><td><strong>' + esc(b.boatName || 'Boat') + '</strong></td><td>' + esc(b.alias || '-') + '</td><td>' + (d.sog !== undefined ? Number(d.sog).toFixed(1) + ' kt' : '-') + '</td><td>' + (d.hdg !== undefined ? Math.round(d.hdg) + '&deg;' : '-') + '</td><td>' + (d.aws !== undefined ? Number(d.aws).toFixed(1) + ' kt' : '-') + '</td><td>' + (d.vmg !== undefined ? Number(d.vmg).toFixed(2) + ' kt' : '-') + '</td><td>WP ' + (d.activeWp || 1) + '</td></tr>';
+      const dot = '<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:' + esc(b.hullColor) + ';margin-right:6px;border:1px solid #FFF;vertical-align:middle;"></span>';
+      return '<tr>' +
+        '<td>' + dot + '<strong>' + esc(b.boatName) + '</strong></td>' +
+        '<td>' + esc(b.alias) + '</td>' +
+        '<td>' + (d.sog !== undefined ? Number(d.sog).toFixed(1) + ' kt' : '-') + '</td>' +
+        '<td>' + (d.hdg !== undefined ? Math.round(Number(d.hdg)) + '°' : '-') + '</td>' +
+        '<td>' + (d.tws !== undefined ? Number(d.tws).toFixed(1) + ' kt' : '-') + '</td>' +
+        '<td>' + (d.vmg !== undefined ? Number(d.vmg).toFixed(2) + ' kt' : '-') + '</td>' +
+        '<td>' + (d.activeWp !== undefined ? 'WP ' + d.activeWp : '-') + '</td>' +
+      '</tr>';
     }).join('');
+  }
+
+  function getActiveBoatColor() {
+    const cur = myBoats.find(b => b.id === cfg.activeBoatId);
+    if (cur && cur.hull_color) return cur.hull_color;
+    const inp = document.getElementById('fh-boat-color');
+    return (inp && inp.value) ? inp.value : (safeStorage.get('boat_hull_color') || '#00E5FF');
+  }
+
+  function onBoatColorInput(val) {
+    if (!val) return;
+    safeStorage.set('boat_hull_color', val);
+    const cur = myBoats.find(b => b.id === cfg.activeBoatId);
+    if (cur) cur.hull_color = val;
+    if (typeof renderPlotter === 'function') renderPlotter();
+    if (typeof renderRoster === 'function') renderRoster();
   }
 
   function getPeerBoats() {
     const now = Date.now();
+    const mrFilter = (window.getActiveMatchPeerFilter && window.getActiveMatchPeerFilter()) || null;
     return Object.values(peers)
-      .filter(p => (now - (p.updatedAt || 0) < 15000) && p.data && p.data.lat && p.data.lon)
-      .map(p => ({ boatName: p.boatName || p.alias || 'Peer', hullColor: p.hullColor || '#00E5FF', lat: p.data.lat, lon: p.data.lon, hdg: p.data.hdg || 0, sog: p.data.sog || 0 }));
+      .filter(p => {
+        if (now - (p.updatedAt || 0) >= 15000) return false;
+        if (mrFilter !== null) {
+          return mrFilter.some(m => (m.userId && String(p.userId) === String(m.userId)) || (m.boatId && (String(p.boatId) === String(m.boatId) || (p.data && String(p.data.boatId) === String(m.boatId)))) || (m.alias && p.alias && String(p.alias).toLowerCase() === String(m.alias).toLowerCase()));
+        }
+        return true;
+      })
+      .map(p => {
+        const d = p.data || {};
+        return {
+          userId: p.userId || null,
+          boatId: p.boatId || d.boatId || null,
+          alias: p.alias || 'Skipper',
+          boatName: p.boatName || d.boatName || p.alias || 'Peer',
+          hullColor: p.hullColor || d.hullColor || '#00E5FF',
+          lat: d.lat || p.lat || 0,
+          lon: d.lon || p.lon || 0,
+          hdg: d.hdg || p.hdg || 0,
+          sog: d.sog || p.sog || 0,
+          legIndex: p.legIndex ?? d.legIndex ?? 0,
+          passedMarks: p.passedMarks || d.passedMarks || '',
+          distToNextM: p.distToNextM ?? d.distToNextM ?? 0,
+          vmgToNext: p.vmgToNext ?? d.vmgToNext ?? 0,
+          etaNextSec: p.etaNextSec ?? d.etaNextSec ?? 0,
+          ocsPenalty: Boolean(p.ocsPenalty || d.ocsPenalty),
+          ocsCount: p.ocsCount ?? d.ocsCount ?? 0,
+          finished: Boolean(p.finished || d.finished),
+          finishTimeSec: p.finishTimeSec ?? d.finishTimeSec ?? 0
+        };
+      });
   }
 
   function ensureLiveKitSdk() {
@@ -4216,6 +6723,178 @@ const FleetHub = (() => {
     });
   }
 
+  let scStream = null, scBoostedStream = null, scGainNode = null, scAnimId = null, scAudioCtx = null, scRecorder = null;
+  let preferredMicId = safeStorage.get('rc_mic_device_id') || '';
+  let preferredMicGain = parseFloat(safeStorage.get('rc_mic_gain')) || 1.0;
+
+  function onSoundCheckGainChange(val) {
+    preferredMicGain = Math.max(1.0, Math.min(5.0, Number(val) || 1.0));
+    safeStorage.set('rc_mic_gain', String(preferredMicGain));
+    const lbl = document.getElementById('fh-sc-gain-lbl');
+    if (lbl) lbl.textContent = preferredMicGain.toFixed(1) + 'x';
+    if (scGainNode) scGainNode.gain.value = preferredMicGain;
+  }
+
+  function testSpeakerChime() {
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+      [523.25, 659.25, 783.99].forEach((freq, idx) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.14);
+        gain.gain.linearRampToValueAtTime(0.18, now + idx * 0.14 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.35);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now + idx * 0.14);
+        osc.stop(now + idx * 0.14 + 0.38);
+      });
+    } catch (e) {
+      const errEl = document.getElementById('fh-sc-err');
+      if (errEl) errEl.textContent = 'Speaker test error: ' + e.message;
+    }
+  }
+
+  function stopSoundCheckStreams() {
+    if (scAnimId) { cancelAnimationFrame(scAnimId); scAnimId = null; }
+    if (scStream) { scStream.getTracks().forEach(t => t.stop()); scStream = null; }
+    scBoostedStream = null;
+    scGainNode = null;
+    if (scAudioCtx) { try { scAudioCtx.close(); } catch (_) {} scAudioCtx = null; }
+  }
+
+  async function startSoundCheckMic(deviceId) {
+    const errEl = document.getElementById('fh-sc-err');
+    const statusEl = document.getElementById('fh-sc-status');
+    const meterEl = document.getElementById('fh-sc-meter');
+    stopSoundCheckStreams();
+    if (errEl) errEl.textContent = '';
+
+    try {
+      const constraints = {
+        audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+        video: false
+      };
+      scStream = await navigator.mediaDevices.getUserMedia(constraints);
+
+      // Populate device list once permission is granted
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const mics = devices.filter(d => d.kind === 'audioinput');
+      const sel = document.getElementById('fh-sc-mic-select');
+      if (sel) {
+        const activeTrack = scStream.getAudioTracks()[0];
+        const activeId = activeTrack?.getSettings()?.deviceId || deviceId || '';
+        sel.innerHTML = '<option value="">Default Microphone</option>';
+        mics.forEach((m, i) => {
+          const opt = document.createElement('option');
+          opt.value = m.deviceId;
+          opt.textContent = m.label || ('Microphone ' + (i + 1));
+          if (m.deviceId === activeId) opt.selected = true;
+          sel.appendChild(opt);
+        });
+      }
+
+      scAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = scAudioCtx.createMediaStreamSource(scStream);
+      scGainNode = scAudioCtx.createGain();
+      scGainNode.gain.value = preferredMicGain;
+      const dest = scAudioCtx.createMediaStreamDestination();
+      const analyser = scAudioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(scGainNode);
+      scGainNode.connect(analyser);
+      scGainNode.connect(dest);
+      scBoostedStream = dest.stream;
+      const buf = new Uint8Array(analyser.frequencyBinCount);
+
+      if (statusEl) statusEl.textContent = 'Listening... Speak now to watch the green bar move.';
+
+      function tickMeter() {
+        if (!scStream) return;
+        analyser.getByteTimeDomainData(buf);
+        let peak = 0;
+        for (let i = 0; i < buf.length; i++) {
+          const v = Math.abs(buf[i] - 128) / 128;
+          if (v > peak) peak = v;
+        }
+        const pct = Math.min(100, Math.round(peak * 280));
+        if (meterEl) meterEl.style.width = pct + '%';
+        scAnimId = requestAnimationFrame(tickMeter);
+      }
+      tickMeter();
+    } catch (e) {
+      if (errEl) errEl.textContent = 'Microphone access failed: ' + e.message;
+      if (statusEl) statusEl.textContent = 'No active microphone signal.';
+    }
+  }
+
+  function onSoundCheckMicChange(devId) {
+    preferredMicId = devId;
+    safeStorage.set('rc_mic_device_id', devId);
+    startSoundCheckMic(devId);
+  }
+
+  async function openSoundCheck() {
+    const gSlider = document.getElementById('fh-sc-gain');
+    const gLbl = document.getElementById('fh-sc-gain-lbl');
+    if (gSlider) gSlider.value = String(preferredMicGain);
+    if (gLbl) gLbl.textContent = preferredMicGain.toFixed(1) + 'x';
+    document.getElementById('fh-sound-modal').classList.add('open');
+    await startSoundCheckMic(preferredMicId);
+  }
+
+  function closeSoundCheck() {
+    stopSoundCheckStreams();
+    document.getElementById('fh-sound-modal').classList.remove('open');
+  }
+
+  async function recordAndPlayEcho() {
+    const btn = document.getElementById('fh-sc-echo-btn');
+    const statusEl = document.getElementById('fh-sc-status');
+    const errEl = document.getElementById('fh-sc-err');
+    if (!scStream) {
+      await startSoundCheckMic(preferredMicId);
+      if (!scStream) return;
+    }
+    try {
+      errEl.textContent = '';
+      btn.disabled = true;
+      btn.textContent = 'Recording (3s)... Speak now!';
+      const chunks = [];
+      scRecorder = new MediaRecorder(scBoostedStream || scStream);
+      scRecorder.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+      scRecorder.onstop = () => {
+        const blob = new Blob(chunks, { type: scRecorder.mimeType || 'audio/webm' });
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        if (statusEl) statusEl.textContent = 'Playing back your recorded voice...';
+        audio.onended = () => {
+          URL.revokeObjectURL(url);
+          if (statusEl) statusEl.textContent = 'Playback finished. Listening...';
+          btn.disabled = false;
+          btn.textContent = 'Record 3s Voice & Play Back';
+        };
+        audio.play().catch(err => {
+          errEl.textContent = 'Playback error: ' + err.message;
+          btn.disabled = false;
+          btn.textContent = 'Record 3s Voice & Play Back';
+        });
+      };
+      scRecorder.start();
+      setTimeout(() => {
+        if (scRecorder && scRecorder.state === 'recording') scRecorder.stop();
+      }, 3000);
+    } catch (e) {
+      errEl.textContent = 'Echo test error: ' + e.message;
+      btn.disabled = false;
+      btn.textContent = 'Record 3s Voice & Play Back';
+    }
+  }
+
   async function toggleVoice() { lkRoom ? disconnectVoice() : connectVoice(); }
 
   async function connectVoice() {
@@ -4225,39 +6904,112 @@ const FleetHub = (() => {
       const LK = await ensureLiveKitSdk();
       const tokRes = await api('/api/groups/' + cfg.activeGroupId + '/voice-token', { method: 'POST' });
 
-      lkRoom = new LK.Room({ adaptiveStream: true, dynacast: true });
+      const roomOpts = { adaptiveStream: true, dynacast: true };
+      if (preferredMicId) roomOpts.audioCaptureDefaults = { deviceId: { exact: preferredMicId } };
+      lkRoom = new LK.Room(roomOpts);
       lkRoom.on(LK.RoomEvent.TrackSubscribed, (track) => {
         if (track.kind === LK.Track.Kind.Audio) document.getElementById('fh-audio-sink').appendChild(track.attach());
       });
       lkRoom.on(LK.RoomEvent.Disconnected, () => disconnectVoice());
 
       await lkRoom.connect(tokRes.url, tokRes.token);
+      if (typeof lkRoom.startAudio === 'function') await lkRoom.startAudio();
       await lkRoom.localParticipant.setMicrophoneEnabled(false);
 
       setStatus('rtc', 'ok', 'Voice: Ready');
       document.getElementById('fh-btn-voice').textContent = 'Disconnect Voice';
       document.getElementById('fh-btn-ptt').disabled = false;
+      const wpPtt = document.getElementById('wpPttBtn');
+      if (wpPtt) { wpPtt.style.display = 'inline-block'; wpPtt.disabled = false; }
       document.getElementById('fh-voice-peers').textContent = 'Voice connected (' + tokRes.audioMode + '). Hold button to talk.';
     } catch (e) { setStatus('rtc', 'err', 'Voice: Error'); setMsg(e.message); }
   }
 
   async function disconnectVoice() {
+    await stopBoostedVhfTrack();
     if (lkRoom) { try { await lkRoom.disconnect(); } catch (_) {} lkRoom = null; }
     setStatus('rtc', '', 'Voice: Off');
     const vBtn = document.getElementById('fh-btn-voice');
     const ptt = document.getElementById('fh-btn-ptt');
     if (vBtn) vBtn.textContent = 'Connect Voice';
     if (ptt) { ptt.disabled = true; ptt.classList.remove('talking'); }
+    const wpPtt = document.getElementById('wpPttBtn');
+    if (wpPtt) { wpPtt.disabled = true; wpPtt.style.display = 'none'; wpPtt.style.background = ''; wpPtt.style.borderColor = ''; }
     const sink = document.getElementById('fh-audio-sink');
     if (sink) sink.innerHTML = '';
+  }
+
+  function onPttDown(ev) {
+    if (ev && ev.currentTarget && ev.pointerId !== undefined) {
+      try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch (_) {}
+    }
+    setMic(true);
+  }
+
+  function onPttUp(ev) {
+    if (ev && ev.currentTarget && ev.pointerId !== undefined) {
+      try { ev.currentTarget.releasePointerCapture(ev.pointerId); } catch (_) {}
+    }
+    setMic(false);
+  }
+
+  let vhfRawStream = null, vhfAudioCtx = null, vhfPubTrack = null;
+
+  async function stopBoostedVhfTrack() {
+    if (lkRoom && vhfPubTrack) {
+      try { await lkRoom.localParticipant.unpublishTrack(vhfPubTrack); } catch (_) {}
+      try { vhfPubTrack.stop(); } catch (_) {}
+      vhfPubTrack = null;
+    }
+    if (vhfRawStream) {
+      vhfRawStream.getTracks().forEach(t => t.stop());
+      vhfRawStream = null;
+    }
+    if (vhfAudioCtx) {
+      try { await vhfAudioCtx.close(); } catch (_) {}
+      vhfAudioCtx = null;
+    }
   }
 
   async function setMic(on) {
     if (!lkRoom) return;
     const ptt = document.getElementById('fh-btn-ptt');
     try {
-      await lkRoom.localParticipant.setMicrophoneEnabled(on);
+      if (typeof lkRoom.startAudio === 'function') await lkRoom.startAudio();
+      if (on) {
+        if (preferredMicGain > 1.01) {
+          await stopBoostedVhfTrack();
+          const constraints = {
+            audio: preferredMicId ? { deviceId: { exact: preferredMicId }, echoCancellation: true, noiseSuppression: true } : { echoCancellation: true, noiseSuppression: true },
+            video: false
+          };
+          vhfRawStream = await navigator.mediaDevices.getUserMedia(constraints);
+          vhfAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          const src = vhfAudioCtx.createMediaStreamSource(vhfRawStream);
+          const gainNode = vhfAudioCtx.createGain();
+          gainNode.gain.value = preferredMicGain;
+          const dest = vhfAudioCtx.createMediaStreamDestination();
+          src.connect(gainNode);
+          gainNode.connect(dest);
+          const boostedTrack = dest.stream.getAudioTracks()[0];
+          await lkRoom.localParticipant.publishTrack(boostedTrack, { name: 'vhf-mic' });
+          vhfPubTrack = boostedTrack;
+        } else {
+          await lkRoom.localParticipant.setMicrophoneEnabled(true);
+        }
+      } else {
+        await stopBoostedVhfTrack();
+        await lkRoom.localParticipant.setMicrophoneEnabled(false);
+      }
       if (ptt) ptt.classList.toggle('talking', on);
+      const wpPtt = document.getElementById('wpPttBtn');
+      if (wpPtt) {
+        wpPtt.style.background = on ? '#FF3B30' : '';
+        wpPtt.style.borderColor = on ? '#FF3B30' : '';
+        wpPtt.textContent = on ? 'TX LIVE' : 'VHF PTT';
+      }
+      const vp = document.getElementById('fh-voice-peers');
+      if (vp) vp.textContent = on ? ('Transmitting VHF audio (' + preferredMicGain.toFixed(1) + 'x)...') : 'Voice ready. Hold button to talk.';
     } catch (e) { setMsg('Mic error: ' + e.message); }
   }
 
@@ -4269,15 +7021,18 @@ const FleetHub = (() => {
   loadCfg();
 
   return {
-    saveHubUrl, setAuthTab, lookupHometown, register, activate, login, logout, saveProfile,
-    selectBoat, addBoat, refreshAll,
-    openCreateModal, closeCreateModal, onModalTypeChange, onModalModeChange, lookupModalPlace, submitCreateModal,
+    saveHubUrl, setAuthTab, lookupHometown, register, activate, login, logout, deleteAccount, saveProfile, openForgotModal, closeForgotModal, submitForgotPassword, closeResetModal, submitResetPassword,
+    selectBoat, saveCurrentBoat, deleteCurrentBoat, addBoat, refreshAll,
+    onManageEventChange, openCreateModal, closeCreateModal, openParticipantsModal, closeParticipantsModal, deleteEditingEvent, onModalTypeChange, onModalModeChange, lookupModalPlace, submitCreateModal,
     requestJoin, sendInvite, respondInvite, selectActiveGroup,
-    toggleSync, toggleVoice, setMic, getPeerBoats
+    openSoundCheck, closeSoundCheck, testSpeakerChime, onSoundCheckMicChange, onSoundCheckGainChange, recordAndPlayEcho, toggleSync, toggleVoice, setMic, onPttDown, onPttUp, getPeerBoats, getActiveBoatColor, onBoatColorInput, getCourseGeometry, computePrestartAutoHeading, computeRegattaRaceAutoHeading, evaluateRrsGiveWayAllModes, loadFleetSeriesScoreboard, recordCurrentHeatResult, generateMatchRaceCup, activateMatchRaceHeat, advanceMatchRaceWinner, toggleRaceAudio, updateRaceClock
   };
 })();
+window.FleetHub = FleetHub;
 
 document.getElementById('gmapsKey').value = safeStorage.get('gmaps_api_key') || '';
+const savedHull = safeStorage.get('boat_hull_color');
+if (savedHull && document.getElementById('fh-boat-color')) document.getElementById('fh-boat-color').value = savedHull;
 document.getElementById('windUnit').value = currentWindUnit;
 setWindUnit(currentWindUnit);
 document.getElementById('maxRudSlider').value = maxRudderDeg;
@@ -4294,8 +7049,40 @@ document.getElementById('driftHdgSlider').value = seaDriftHdg;
 setDriftHeading(seaDriftHdg);
 
 applySimToggleUi();
-tickLoop();
-setInterval(tickLoop, 250);
+detectHardwareHost().then(() => { tickLoop(); // 1. Unthrottled Web Worker Ticker (keeps boat physics & telemetry running at 4Hz even in unfocused/background tabs)
+(function startUnthrottledTicker() {
+  try {
+    const workerCode = 'setInterval(() => postMessage("tick"), 250);';
+    const blob = new Blob([workerCode], { type: 'application/javascript' });
+    const url = URL.createObjectURL(blob);
+    const tickerWorker = new Worker(url);
+    tickerWorker.onmessage = () => {
+      if (typeof tickLoop === 'function') tickLoop();
+    };
+  } catch (e) {
+    setInterval(tickLoop, 250);
+  }
+})();
+
+// 2. Screen Wake Lock API (prevents screen saver and PC sleep/standby while sailing)
+(function initScreenWakeLock() {
+  let wakeLock = null;
+  async function requestWakeLock() {
+    if (!('wakeLock' in navigator)) return;
+    try {
+      if (wakeLock && !wakeLock.released) return;
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } catch (_) {}
+  }
+  requestWakeLock();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') requestWakeLock();
+  });
+  ['click', 'keydown', 'pointerdown'].forEach(evt => {
+    window.addEventListener(evt, requestWakeLock, { passive: true });
+  });
+})(); });
 </script>
 </body>
 </html>

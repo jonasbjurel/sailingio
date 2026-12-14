@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import argon2 from 'argon2';
 import rateLimit from 'express-rate-limit';
 import { query, pool } from '../db.js';
-import { sendOtpEmail } from '../mailer.js';
+import { sendOtpEmail, sendPasswordResetEmail } from '../mailer.js';
 import { AuthRequest, requireAuth, signToken } from '../middleware/auth.js';
 
 const router = Router();
@@ -177,8 +177,9 @@ router.get('/me', requireAuth, async (req: AuthRequest, res: Response) => {
      WHERE p.user_id = $1`,
     [userId]
   );
+  await query(`ALTER TABLE boats ADD COLUMN IF NOT EXISTS boat_config JSONB DEFAULT '{}'::jsonb`);
   const boats = await query(
-    `SELECT id, boat_name, hull_color, mdns_host
+    `SELECT id, boat_name, hull_color, mdns_host, COALESCE(boat_config, '{}'::jsonb) AS boat_config
      FROM boats
      WHERE owner_id = $1
      ORDER BY created_at ASC`,
@@ -209,22 +210,163 @@ router.patch('/profile', requireAuth, async (req: AuthRequest, res: Response) =>
 
 // POST /api/auth/boats (Add a new RC Sailboat)
 router.post('/boats', requireAuth, async (req: AuthRequest, res: Response) => {
-  const { boatName, hullColor, mdnsHost } = req.body;
+  const { boatName, hullColor, mdnsHost, boatConfig } = req.body;
   if (!boatName) {
     res.status(400).json({ error: 'Boat name is required.' });
     return;
   }
+  await query(`ALTER TABLE boats ADD COLUMN IF NOT EXISTS boat_config JSONB DEFAULT '{}'::jsonb`);
   const rows = await query(
-    `INSERT INTO boats (owner_id, boat_name, hull_color, mdns_host) VALUES ($1, $2, $3, $4) RETURNING *`,
-    [req.user!.userId, boatName.trim(), hullColor || '#00E5FF', mdnsHost?.trim() || null]
+    `INSERT INTO boats (owner_id, boat_name, hull_color, mdns_host, boat_config)
+     VALUES ($1, $2, $3, $4, $5::jsonb) RETURNING *`,
+    [
+      req.user!.userId,
+      boatName.trim(),
+      hullColor || '#00E5FF',
+      mdnsHost?.trim() || null,
+      JSON.stringify(boatConfig || {}),
+    ]
   );
   res.status(201).json(rows[0]);
+});
+
+// PATCH /api/auth/boats/:boatId (Save Boat Color, Boat Settings & Simulation Parameters)
+router.patch('/boats/:boatId', requireAuth, async (req: AuthRequest, res: Response) => {
+  const { boatName, hullColor, boatConfig } = req.body;
+  await query(`ALTER TABLE boats ADD COLUMN IF NOT EXISTS boat_config JSONB DEFAULT '{}'::jsonb`);
+  const rows = await query(
+    `UPDATE boats SET
+       boat_name = COALESCE($1, boat_name),
+       hull_color = COALESCE($2, hull_color),
+       boat_config = COALESCE($3::jsonb, boat_config)
+     WHERE id = $4 AND owner_id = $5
+     RETURNING *`,
+    [
+      boatName ? String(boatName).trim() : null,
+      hullColor || null,
+      boatConfig ? JSON.stringify(boatConfig) : null,
+      req.params.boatId,
+      req.user!.userId,
+    ]
+  );
+  if (rows.length === 0) {
+    res.status(404).json({ error: 'Boat not found.' });
+    return;
+  }
+  res.json(rows[0]);
 });
 
 // DELETE /api/auth/boats/:boatId
 router.delete('/boats/:boatId', requireAuth, async (req: AuthRequest, res: Response) => {
   await query(`DELETE FROM boats WHERE id = $1 AND owner_id = $2`, [req.params.boatId, req.user!.userId]);
   res.json({ deleted: true });
+});
+
+
+// POST /api/auth/forgot-password — Send username + unique single-use reset link
+router.post('/forgot-password', authLimiter, async (req, res: Response) => {
+  const email = String(req.body?.email || '').toLowerCase().trim();
+  if (!email) {
+    res.status(400).json({ error: 'E-mail address is required.' });
+    return;
+  }
+
+  // Ensure reset columns exist without requiring manual SQL migration
+  await query(`
+    ALTER TABLE users
+      ADD COLUMN IF NOT EXISTS reset_token_hash TEXT,
+      ADD COLUMN IF NOT EXISTS reset_expires_at TIMESTAMPTZ
+  `);
+
+  const rows = await query<{ id: string; email: string; username: string; alias: string }>(
+    `SELECT u.id, u.email, p.username, p.alias
+     FROM users u
+     JOIN profiles p ON p.user_id = u.id
+     WHERE u.email = $1`,
+    [email]
+  );
+
+  // Always return 200 to prevent account enumeration
+  if (rows.length > 0) {
+    const user = rows[0];
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = hashOtp(rawToken);
+
+    await query(
+      `UPDATE users
+       SET reset_token_hash = $1, reset_expires_at = now() + INTERVAL '30 minutes'
+       WHERE id = $2`,
+      [tokenHash, user.id]
+    );
+
+    const originHeader = req.get('origin');
+    const baseUrl = originHeader && originHeader.startsWith('http')
+      ? originHeader.replace(/\/+$/, '')
+      : `${req.protocol}://${req.get('host')}`;
+    const resetUrl = `${baseUrl}/?reset_token=${rawToken}`;
+
+    await sendPasswordResetEmail(user.email, user.alias, user.username, resetUrl);
+  }
+
+  res.json({ message: 'If that e-mail is registered, your username and password reset link have been sent.' });
+});
+
+// POST /api/auth/reset-password — Verify unique token and update password
+router.post('/reset-password', authLimiter, async (req, res: Response) => {
+  const token = String(req.body?.token || '').trim();
+  const newPassword = String(req.body?.newPassword || '');
+
+  if (!token || newPassword.length < 6) {
+    res.status(400).json({ error: 'Valid reset token and a new password (min 6 characters) are required.' });
+    return;
+  }
+
+  await query(`
+    ALTER TABLE users
+      ADD COLUMN IF NOT EXISTS reset_token_hash TEXT,
+      ADD COLUMN IF NOT EXISTS reset_expires_at TIMESTAMPTZ
+  `);
+
+  const tokenHash = hashOtp(token);
+  const users = await query<{ id: string }>(
+    `SELECT id FROM users
+     WHERE reset_token_hash = $1 AND reset_expires_at > now()`,
+    [tokenHash]
+  );
+
+  if (users.length === 0) {
+    res.status(400).json({ error: 'This password reset link is invalid or has expired.' });
+    return;
+  }
+
+  const passwordHash = await argon2.hash(newPassword);
+  await query(
+    `UPDATE users
+     SET password_hash = $1, reset_token_hash = NULL, reset_expires_at = NULL, is_verified = true
+     WHERE id = $2`,
+    [passwordHash, users[0].id]
+  );
+
+  res.json({ message: 'Password updated! You can now log in with your new password.' });
+});
+
+
+// DELETE /api/auth/me — Permanently delete logged-in skipper account
+router.delete('/me', requireAuth, async (req: AuthRequest, res: Response) => {
+  const userId = req.user!.userId;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('DELETE FROM sailing_groups WHERE owner_id = $1', [userId]);
+    await client.query('DELETE FROM users WHERE id = $1', [userId]);
+    await client.query('COMMIT');
+    res.json({ deleted: true });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    res.status(500).json({ error: 'Failed to delete user account.' });
+  } finally {
+    client.release();
+  }
 });
 
 export default router;
