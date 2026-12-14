@@ -3,7 +3,7 @@ import http from 'http';
 import express from 'express';
 import cors from 'cors';
 import authRoutes from './routes/auth.js';
-import groupRoutes from './routes/groups.js';
+import groupRoutes, { processEventReminders } from './routes/groups.js';
 import eventRoutes from './routes/events.js';
 import voiceRoutes from './routes/voice.js';
 import { attachFleetWebSocketHub } from './wsHub.js';
@@ -25,6 +25,8 @@ app.use('/api/groups', voiceRoutes);
 
 const server = http.createServer(app);
 attachFleetWebSocketHub(server);
+setInterval(() => { void processEventReminders(); }, 60000);
+void processEventReminders();
 
 const PORT = Number(process.env.PORT || 3000);
 server.listen(PORT, () => {

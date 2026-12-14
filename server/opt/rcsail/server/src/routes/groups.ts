@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { query } from '../db.js';
 import { AuthRequest, requireAuth } from '../middleware/auth.js';
+import { sendReferralInviteEmail, sendRegisteredInviteEmail, sendJoinRequestOwnerEmail, sendEventReminderEmail, sendEventUpdatedEmail, formatEventTime } from '../mailer.js';
 import { forceEndGroupSession } from '../wsHub.js';
 
 const router = Router();
@@ -22,7 +23,9 @@ query(`
     recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (group_id, race_num, boat_id)
   );
-`).catch((err: any) => console.error('race_results table init error:', err));
+  ALTER TABLE sailing_groups ADD COLUMN IF NOT EXISTS reminder_sent_at TIMESTAMPTZ;
+  CREATE TABLE IF NOT EXISTS pending_email_referrals (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), group_id UUID NOT NULL REFERENCES sailing_groups(id) ON DELETE CASCADE, invited_email TEXT NOT NULL, invited_by UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE (group_id, invited_email));
+`).catch((err: any) => console.error('schema init error:', err));
 
 
 async function getMemberRole(groupId: string, userId: string): Promise<string | null> {
@@ -202,6 +205,12 @@ router.patch('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     return;
   }
 
+  const prev = (await query<any>('SELECT * FROM sailing_groups WHERE id = $1', [groupId]))[0];
+  if (!prev) {
+    res.status(404).json({ error: 'Event not found.' });
+    return;
+  }
+
   const {
     name, description, visibility, groupType, mode, audioMode,
     locationName, locationLat, locationLon, startTime, durationMins,
@@ -223,6 +232,10 @@ router.patch('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
        location_lat = COALESCE($8, location_lat),
        location_lon = COALESCE($9, location_lon),
        start_time = COALESCE($10, start_time),
+       reminder_sent_at = CASE
+         WHEN $10 IS NOT NULL AND $10::timestamptz IS DISTINCT FROM start_time AND $10::timestamptz > NOW() THEN NULL
+         ELSE reminder_sent_at
+       END,
        duration_mins = COALESCE($11, duration_mins),
        shared_telemetry = COALESCE($12::jsonb, shared_telemetry),
        sim_weather = COALESCE($13::jsonb, sim_weather),
@@ -251,7 +264,65 @@ router.patch('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     ]
   );
 
-  res.json(rows[0]);
+  const updated = rows[0];
+  if (updated) {
+    const changes: string[] = [];
+    if (prev.name !== updated.name) changes.push(`Event Name: "${prev.name}" → "${updated.name}"`);
+    if ((prev.description || '') !== (updated.description || '')) changes.push('Description updated');
+    if (prev.group_type !== updated.group_type) changes.push(`Format: ${prev.group_type} → ${updated.group_type}`);
+    if (prev.mode !== updated.mode) changes.push(`Environment: ${prev.mode} → ${updated.mode}`);
+    if (prev.visibility !== updated.visibility) changes.push(`Visibility: ${prev.visibility} → ${updated.visibility}`);
+    if (prev.audio_mode !== updated.audio_mode) changes.push(`Voice Mode: ${prev.audio_mode} → ${updated.audio_mode}`);
+    if ((prev.location_name || '') !== (updated.location_name || '')) changes.push(`Venue: ${prev.location_name || 'None'} → ${updated.location_name || 'None'}`);
+    const startChanged = new Date(prev.start_time).getTime() !== new Date(updated.start_time).getTime();
+    if (Number(prev.duration_mins) !== Number(updated.duration_mins)) changes.push(`Duration: ${prev.duration_mins} min → ${updated.duration_mins} min`);
+
+    const pw = prev.sim_weather || {};
+    const nw = updated.sim_weather || {};
+    if (updated.mode === 'sim' && (pw.wind_align !== nw.wind_align || Number(pw.base_twd) !== Number(nw.base_twd) || Number(pw.base_tws) !== Number(nw.base_tws) || Number(pw.max_gust_tws) !== Number(nw.max_gust_tws))) {
+      const oldDir = pw.wind_align === 'wp1_wp2' ? 'WP1→WP2' : `${pw.base_twd ?? 315}°`;
+      const newDir = nw.wind_align === 'wp1_wp2' ? 'WP1→WP2' : `${nw.base_twd ?? 315}°`;
+      changes.push(`Wind: ${oldDir} @ ${pw.base_tws ?? 8}–${pw.max_gust_tws ?? 11} kt → ${newDir} @ ${nw.base_tws ?? 8}–${nw.max_gust_tws ?? 11} kt`);
+    }
+    if (updated.mode === 'sim' && (Number(pw.drift_speed) !== Number(nw.drift_speed) || Number(pw.drift_heading) !== Number(nw.drift_heading))) {
+      changes.push(`Sea Current: ${pw.drift_speed ?? 0.5} kt @ ${pw.drift_heading ?? 90}° → ${nw.drift_speed ?? 0.5} kt @ ${nw.drift_heading ?? 90}°`);
+    }
+    if (Boolean(prev.one_design?.enabled) !== Boolean(updated.one_design?.enabled)) {
+      changes.push(`One-Type Boats: ${prev.one_design?.enabled ? 'ON' : 'OFF'} → ${updated.one_design?.enabled ? 'ON' : 'OFF'}`);
+    }
+    if (JSON.stringify(prev.waypoints || []) !== JSON.stringify(updated.waypoints || [])) {
+      changes.push('Course Waypoints updated');
+    }
+    if (JSON.stringify(prev.shared_telemetry || {}) !== JSON.stringify(updated.shared_telemetry || {})) {
+      changes.push('Shared Telemetry permissions updated');
+    }
+
+    try {
+      const editorAlias = (await query<{ alias: string }>('SELECT alias FROM profiles WHERE user_id = $1', [req.user!.userId]))[0]?.alias || 'Event Admin';
+      const members = await query<{ user_id: string; email: string; alias: string; hometown: string | null; home_lat: number | null; home_lon: number | null }>(
+        `SELECT u.id AS user_id, u.email, COALESCE(p.alias, u.email) AS alias, p.hometown, p.home_lat, p.home_lon
+         FROM group_members gm
+         JOIN users u ON u.id = gm.user_id
+         LEFT JOIN profiles p ON p.user_id = gm.user_id
+         WHERE gm.group_id = $1`,
+        [groupId]
+      );
+      const locText = updated.mode === 'sim' ? 'Simulated Arena' : (updated.location_name || 'Real-World Venue');
+      const fleetUrl = resolveFleetUrl(req);
+      for (const m of members) {
+        const tzInfo = { lat: m.home_lat, lon: m.home_lon, hometown: m.hometown };
+        const memberChanges = startChanged
+          ? [`Start Time: ${formatEventTime(prev.start_time, tzInfo.lat, tzInfo.lon, tzInfo.hometown)} → ${formatEventTime(updated.start_time, tzInfo.lat, tzInfo.lon, tzInfo.hometown)}`, ...changes]
+          : changes;
+        await sendEventUpdatedEmail(m.email, m.alias, editorAlias, updated.name, updated.description || '', updated.start_time, locText, memberChanges, fleetUrl, tzInfo)
+          .catch(e => console.error('Event update email err:', e));
+      }
+    } catch (err) {
+      console.error('Failed to notify participants on event edit:', err);
+    }
+  }
+
+  res.json(updated);
 });
 
 // DELETE /api/groups/:id — Delete Event (Owner Only)
@@ -266,43 +337,49 @@ router.delete('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
   res.json({ deleted: true });
 });
 
-// POST /api/groups/:id/invite — Owner/Admin invites a skipper by username or alias
+function resolveFleetUrl(req: AuthRequest): string {
+  const orig = req.get('origin');
+  if (orig && orig.startsWith('http')) return orig.replace(/\/+$/, '') + '/?tab=fleet';
+  if (process.env.SITE_ADDRESS) {
+    const a = process.env.SITE_ADDRESS.trim();
+    return (a.startsWith('http') ? a.replace(/\/+$/, '') : `https://${a}`) + '/?tab=fleet';
+  }
+  return `${req.protocol}://${req.get('host')}/?tab=fleet`;
+}
+
 router.post('/:id/invite', requireAuth, async (req: AuthRequest, res: Response) => {
   const groupId = req.params.id;
   const role = await getMemberRole(groupId, req.user!.userId);
-  if (role !== 'owner' && role !== 'admin') {
-    res.status(403).json({ error: 'Only Owners or Administrators can send invitations.' });
+  if (role !== 'owner' && role !== 'admin') { res.status(403).json({ error: 'Only Owners or Administrators can send invitations.' }); return; }
+  const raw = String(req.body?.target || '').trim();
+  if (!raw) { res.status(400).json({ error: 'Enter a skipper username, alias, or e-mail address.' }); return; }
+  const grp = (await query<{ name: string; description: string; start_time: string }>('SELECT name, description, start_time FROM sailing_groups WHERE id = $1', [groupId]))[0];
+  if (!grp) { res.status(404).json({ error: 'Event not found.' }); return; }
+  const inviterProf = (await query<{ alias: string; hometown: string | null; home_lat: number | null; home_lon: number | null }>('SELECT alias, hometown, home_lat, home_lon FROM profiles WHERE user_id = $1', [req.user!.userId]))[0];
+  const inviter = inviterProf?.alias || 'A skipper';
+  const url = resolveFleetUrl(req);
+  const targets = await query<{ user_id: string; email: string; alias: string; hometown: string | null; home_lat: number | null; home_lon: number | null }>(`SELECT u.id AS user_id, u.email, p.alias, p.hometown, p.home_lat, p.home_lon FROM users u JOIN profiles p ON p.user_id = u.id WHERE LOWER(u.email) = $1 OR LOWER(p.username) = $1 OR LOWER(p.alias) = $1 LIMIT 1`, [raw.toLowerCase()]);
+  if (targets.length > 0) {
+    const t = targets[0];
+    await query(`INSERT INTO group_invites (group_id, user_id, initiated_by, direction, status) VALUES ($1, $2, $3, 'invite', 'pending')`, [groupId, t.user_id, req.user!.userId]);
+    await sendRegisteredInviteEmail(t.email, t.alias, inviter, grp.name, grp.description || '', grp.start_time, url, { lat: t.home_lat, lon: t.home_lon, hometown: t.hometown });
+    res.status(201).json({ invited: true, referral: false });
     return;
   }
-
-  const { target } = req.body;
-  const targets = await query<{ user_id: string }>(
-    'SELECT user_id FROM profiles WHERE LOWER(username) = $1 OR LOWER(alias) = $1 LIMIT 1',
-    [String(target || '').toLowerCase().trim()]
-  );
-  if (targets.length === 0) {
-    res.status(404).json({ error: 'Skipper not found with that username or alias.' });
-    return;
-  }
-
-  const targetUserId = targets[0].user_id;
-  await query(
-    `INSERT INTO group_invites (group_id, user_id, initiated_by, direction, status)
-     VALUES ($1, $2, $3, 'invite', 'pending')`,
-    [groupId, targetUserId, req.user!.userId]
-  );
-  res.status(201).json({ invited: true });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw)) { res.status(404).json({ error: 'Skipper not found. Enter a valid e-mail address to send a referral invite.' }); return; }
+  const mail = raw.toLowerCase();
+  await query(`INSERT INTO pending_email_referrals (group_id, invited_email, invited_by) VALUES ($1, $2, $3) ON CONFLICT (group_id, invited_email) DO UPDATE SET invited_by = EXCLUDED.invited_by, created_at = NOW()`, [groupId, mail, req.user!.userId]);
+  await sendReferralInviteEmail(mail, inviter, grp.name, grp.description || '', grp.start_time, `${url}&invite_email=${encodeURIComponent(mail)}`, { lat: inviterProf?.home_lat, lon: inviterProf?.home_lon, hometown: inviterProf?.hometown });
+  res.status(201).json({ invited: true, referral: true });
 });
 
-// POST /api/groups/:id/request-join — Skipper asks to join a listed event
 router.post('/:id/request-join', requireAuth, async (req: AuthRequest, res: Response) => {
   const groupId = req.params.id;
-  const { message } = req.body;
-  await query(
-    `INSERT INTO group_invites (group_id, user_id, initiated_by, direction, status, message)
-     VALUES ($1, $2, $2, 'request', 'pending', $3)`,
-    [groupId, req.user!.userId, message || '']
-  );
+  await query(`INSERT INTO group_invites (group_id, user_id, initiated_by, direction, status, message) VALUES ($1, $2, $2, 'request', 'pending', $3)`, [groupId, req.user!.userId, req.body?.message || '']);
+  try {
+    const r = (await query<{ event_name: string; start_time: string; owner_email: string; owner_alias: string; owner_hometown: string | null; owner_lat: number | null; owner_lon: number | null; req_alias: string; req_username: string }>(`SELECT sg.name AS event_name, sg.start_time, ou.email AS owner_email, op.alias AS owner_alias, op.hometown AS owner_hometown, op.home_lat AS owner_lat, op.home_lon AS owner_lon, rp.alias AS req_alias, rp.username AS req_username FROM sailing_groups sg JOIN users ou ON ou.id = sg.owner_id JOIN profiles op ON op.user_id = sg.owner_id JOIN profiles rp ON rp.user_id = $2 WHERE sg.id = $1`, [groupId, req.user!.userId]))[0];
+    if (r) await sendJoinRequestOwnerEmail(r.owner_email, r.owner_alias, r.req_alias, r.req_username, r.event_name, r.start_time, resolveFleetUrl(req), { lat: r.owner_lat, lon: r.owner_lon, hometown: r.owner_hometown });
+  } catch (e) { console.error('Owner join email error:', e); }
   res.status(201).json({ requested: true });
 });
 
@@ -929,5 +1006,19 @@ router.post('/:groupId/match-race/finish-boat', requireAuth, async (req: AuthReq
     res.status(500).json({ error: err.message || 'Failed to record boat finish' });
   }
 });
+
+export async function processEventReminders(): Promise<void> {
+  try {
+    const due = await query<{ id: string; name: string; description: string; start_time: string }>(`SELECT id, name, description, start_time FROM sailing_groups WHERE reminder_sent_at IS NULL AND start_time > NOW() AND start_time <= NOW() + INTERVAL '60 minutes'`);
+    const addr = (process.env.SITE_ADDRESS || 'https://localhost').trim();
+    const url = (addr.startsWith('http') ? addr.replace(/\/+$/, '') : `https://${addr}`) + '/?tab=fleet';
+    for (const g of due) {
+      const claimed = await query(`UPDATE sailing_groups SET reminder_sent_at = NOW() WHERE id = $1 AND reminder_sent_at IS NULL RETURNING id`, [g.id]);
+      if (!claimed.length) continue;
+      const members = await query<{ email: string; alias: string; hometown: string | null; home_lat: number | null; home_lon: number | null }>(`SELECT u.email, COALESCE(p.alias, u.email) AS alias, p.hometown, p.home_lat, p.home_lon FROM group_members gm JOIN users u ON u.id = gm.user_id LEFT JOIN profiles p ON p.user_id = gm.user_id WHERE gm.group_id = $1`, [g.id]);
+      for (const m of members) await sendEventReminderEmail(m.email, m.alias, g.name, g.description || '', g.start_time, url, { lat: m.home_lat, lon: m.home_lon, hometown: m.hometown }).catch(e => console.error('Reminder err:', e));
+    }
+  } catch (e) { console.error('processEventReminders error:', e); }
+}
 
 export default router;

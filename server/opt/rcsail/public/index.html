@@ -882,9 +882,10 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
       <div id="fh-manage-meta" class="fh-muted" style="margin-top:4px;">Select an event above to edit, request join, or send invites.</div>
 
       <div id="fh-invite-row" class="fh-row" style="display:none;border-top:1px solid var(--g-border);padding-top:8px;">
-        <input id="fh-invite-user" class="fh-input" placeholder="Invite Skipper Username or Alias" />
+        <input id="fh-invite-user" class="fh-input" placeholder="Username, Alias, or E-mail" />
         <button class="fh-btn" onclick="FleetHub.sendInvite()">Send Invite</button>
       </div>
+      <div id="fh-event-msg" class="fh-err"></div>
     </div>
 
     <!-- CARD 3: ACTIVE EVENT & VHF VOICE -->
@@ -5082,6 +5083,18 @@ const FleetHub = (() => {
     }
     const urlParams = new URLSearchParams(window.location.search);
     const rTok = urlParams.get('reset_token');
+    const tabParam = urlParams.get('tab');
+    const inviteEmail = urlParams.get('invite_email');
+    if (tabParam === 'fleet' || inviteEmail) {
+      if (typeof switchTab === 'function') switchTab('fleet');
+      if (inviteEmail && !cfg.token) {
+        setAuthTab('register');
+        const el = document.getElementById('fh-reg-email');
+        if (el) el.value = inviteEmail;
+        setMsg('Create your skipper account below to view and accept your event invitation.', false);
+      }
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
     if (rTok) {
       pendingResetToken = rTok;
       window.history.replaceState({}, document.title, window.location.pathname);
@@ -5094,6 +5107,13 @@ const FleetHub = (() => {
 
   function setMsg(txt, isErr = true) {
     const el = document.getElementById('fh-auth-msg');
+    if (!el) return;
+    el.style.color = isErr ? '#FF6B63' : '#34C759';
+    el.textContent = txt || '';
+  }
+
+  function setEventMsg(txt, isErr = true) {
+    const el = document.getElementById('fh-event-msg');
     if (!el) return;
     el.style.color = isErr ? '#FF6B63' : '#34C759';
     el.textContent = txt || '';
@@ -5666,6 +5686,7 @@ const FleetHub = (() => {
   }
 
   function onManageEventChange() {
+    setEventMsg('');
     syncParticipantsBtnVisibility();
     const dSel = document.getElementById('fh-discover-select');
     const editBtn = document.getElementById('fh-btn-edit-event');
@@ -6296,24 +6317,29 @@ const FleetHub = (() => {
   async function requestJoin() {
     try {
       const groupId = document.getElementById('fh-discover-select').value;
-      if (!groupId) return setMsg('Select an event from the browse list first.');
+      if (!groupId) return setEventMsg('Select an event from the browse list first.');
       await api('/api/groups/' + groupId + '/request-join', { method: 'POST', body: JSON.stringify({ message: '' }) });
-      setMsg('Join request sent! Waiting for owner/admin approval.', false);
       await refreshAll();
-    } catch (e) { setMsg(e.message); }
+      setEventMsg('Join request sent! Waiting for owner/admin approval.', false);
+    } catch (e) { setEventMsg(e.message); }
   }
 
   async function sendInvite() {
     try {
       const targetGroupId = document.getElementById('fh-discover-select')?.value;
-      if (!targetGroupId) return setMsg('Select an event you own or admin in Card 2 first.');
+      if (!targetGroupId) return setEventMsg('Select an event you own or admin in Card 2 first.');
       const target = (document.getElementById('fh-invite-user').value || '').trim();
-      if (!target) return setMsg('Enter a skipper username or alias.');
-      await api('/api/groups/' + targetGroupId + '/invite', { method: 'POST', body: JSON.stringify({ target }) });
+      if (!target) return setEventMsg('Enter a skipper username, alias, or e-mail address.');
+      const res = await api('/api/groups/' + targetGroupId + '/invite', { method: 'POST', body: JSON.stringify({ target }) });
       document.getElementById('fh-invite-user').value = '';
-      setMsg('Invitation sent to ' + target + '.', false);
       await refreshAll();
-    } catch (e) { setMsg(e.message); }
+      setEventMsg(
+        res.referral
+          ? ('Referral invitation e-mail sent to ' + target + '.')
+          : ('Event invitation sent to ' + target + '.'),
+        false
+      );
+    } catch (e) { setEventMsg(e.message); }
   }
 
   async function respondInvite(inviteId, action) {

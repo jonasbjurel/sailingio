@@ -129,6 +129,13 @@ router.post('/verify-otp', authLimiter, async (req, res: Response) => {
   }
 
   await query(`UPDATE users SET is_verified = true, otp_hash = NULL, otp_expires_at = NULL WHERE id = $1`, [user.id]);
+  try {
+    const refs = await query<{ id: string; group_id: string; invited_by: string }>(`SELECT id, group_id, invited_by FROM pending_email_referrals WHERE LOWER(invited_email) = $1`, [user.email.toLowerCase().trim()]);
+    for (const r of refs) {
+      await query(`INSERT INTO group_invites (group_id, user_id, initiated_by, direction, status) VALUES ($1, $2, $3, 'invite', 'pending')`, [r.group_id, user.id, r.invited_by]);
+      await query(`DELETE FROM pending_email_referrals WHERE id = $1`, [r.id]);
+    }
+  } catch (e) { console.error('Referral conversion error:', e); }
   const token = signToken({ userId: user.id, email: user.email });
   res.json({ token });
 });

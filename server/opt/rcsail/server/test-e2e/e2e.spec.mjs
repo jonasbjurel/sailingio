@@ -2,8 +2,8 @@ import { chromium } from 'playwright-core';
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 
-const CHROMIUM_BIN = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium']
-  .find(p => fs.existsSync(p)) || 'chromium';
+const CHROMIUM_BIN = [chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium']
+  .find(p => p && fs.existsSync(p)) || 'chromium';
 
 const SITE_ADDR = process.env.SITE_ADDRESS || '127.0.0.1';
 const BASE_URL = `https://${SITE_ADDR}`;
@@ -95,6 +95,7 @@ async function cleanup() {
   for (const u of USERS) {
     try { psql(`DELETE FROM users WHERE LOWER(email) = LOWER('${u.email}');`); } catch (_) {}
   }
+  try { psql(`DELETE FROM users WHERE LOWER(email) = LOWER('e2e_ref_${RUN_ID}@test.local');`); } catch (_) {}
   try { psql(`DELETE FROM sailing_groups WHERE name LIKE 'E2E_%_${RUN_ID}%';`); } catch (_) {}
 }
 
@@ -259,6 +260,133 @@ async function cleanup() {
       }, { gid: mrId, mid: activeMatchId, bid: bravo.boatId, tok: bravo.token });
 
       assert(advRes.bothFinished === true && advRes.bracket.activeMatchId !== activeMatchId, 'Both boats finishing automatically transitions to next Match-Race heat');
+    });
+
+    await test('6. Unregistered E-Mail Referral, Deep-Link Registration & Auto-Invite Conversion', async () => {
+      const refEmail = `e2e_ref_${RUN_ID}@test.local`;
+      const refUser = `e2e_ref_${RUN_ID}`;
+      const futureStart = new Date(Date.now() + 3 * 3600 * 1000).toISOString();
+
+      const evRes = await alpha.page.evaluate(async ({ tok, runId, startIso }) => {
+        const r = await fetch('/api/groups', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+          body: JSON.stringify({
+            name: `E2E_MailSuite_${runId}`,
+            description: 'Mail & Referral Verification Regatta',
+            groupType: 'casual',
+            mode: 'sim',
+            startTime: startIso,
+            durationMins: 60
+          })
+        });
+        return await r.json();
+      }, { tok: alpha.token, runId: RUN_ID, startIso: futureStart });
+
+      const mailEvId = evRes.id;
+      assert(mailEvId, 'Mail test event created');
+
+      // Send referral invite via Card 2 UI
+      await alpha.page.reload({ waitUntil: 'networkidle' });
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.waitForFunction((id) => !!document.querySelector(`#fh-discover-select option[value="${id}"]`), mailEvId);
+      await alpha.page.selectOption('#fh-discover-select', mailEvId);
+      await alpha.page.fill('#fh-invite-user', refEmail);
+      await alpha.page.click('#fh-invite-row button');
+      await alpha.page.waitForTimeout(600);
+
+      const card2Msg = await alpha.page.locator('#fh-event-msg').innerText();
+      assert(card2Msg.includes(`Referral invitation e-mail sent to ${refEmail}`), `Card 2 should confirm referral email, got: "${card2Msg}"`);
+
+      const mailLog1 = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /app/dev-mails.log', { encoding: 'utf8' });
+      assert(mailLog1.includes(`Referral to <${refEmail}>`), 'dev-mails.log contains referral email');
+
+      // Extract referral URL from log and open in fresh browser context
+      const urlMatch = mailLog1.match(new RegExp(`https?://[^\\s]+invite_email=${encodeURIComponent(refEmail)}`));
+      assert(urlMatch, 'Referral URL with invite_email found in dev-mails.log');
+
+      const refCtx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 } });
+      const refPage = await refCtx.newPage();
+      await refPage.goto(urlMatch[0], { waitUntil: 'networkidle' });
+      const prefilledEmail = await refPage.locator('#fh-reg-email').inputValue();
+      assert(prefilledEmail.toLowerCase() === refEmail.toLowerCase(), `Expected prefilled email ${refEmail}, got ${prefilledEmail}`);
+
+      // Complete registration + OTP activation via API & verify pending invite in Card 4
+      await refPage.evaluate(async ({ email, username }) => {
+        await fetch('/api/auth/register', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, username, alias: username, hometown: 'Tyreso, Sweden', password: 'TestPassword123!' })
+        });
+      }, { email: refEmail, username: refUser });
+
+      const apiLogs = execSync('docker compose -f /opt/rcsail/docker-compose.yml logs --tail=30 api', { encoding: 'utf8' });
+      const otpMatch = apiLogs.match(new RegExp(`OTP for ${refUser} <${refEmail}>:\\s*(\\d{6})`));
+      assert(otpMatch, '6-digit OTP logged for referred user');
+
+      await refPage.click('#fh-tab-act');
+      await refPage.fill('#fh-act-email', refEmail);
+      await refPage.fill('#fh-act-code', otpMatch[1]);
+      await refPage.click('#fh-panel-activate button');
+      await refPage.waitForTimeout(900);
+
+      const pendingTxt = await refPage.locator('#fh-pending-body').innerText();
+      assert(pendingTxt.includes(`E2E_MailSuite_${RUN_ID}`), `Converted referral invite should appear in Card 4, got: "${pendingTxt}"`);
+      await refCtx.close();
+    });
+
+    await test('7. Registered Skipper Invite E-Mail (Local Time + GMT)', async () => {
+      const mailEvId = psql(`SELECT id FROM sailing_groups WHERE name = 'E2E_MailSuite_${RUN_ID}' LIMIT 1;`);
+      await alpha.page.selectOption('#fh-discover-select', mailEvId);
+      await alpha.page.fill('#fh-invite-user', bravo.email);
+      await alpha.page.click('#fh-invite-row button');
+      await alpha.page.waitForTimeout(600);
+
+      const card2Msg = await alpha.page.locator('#fh-event-msg').innerText();
+      assert(card2Msg.includes(`Event invitation sent to ${bravo.email}`), `Expected direct invite confirmation in Card 2, got: "${card2Msg}"`);
+
+      const mailLog = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /app/dev-mails.log', { encoding: 'utf8' });
+      assert(mailLog.includes(`Invite to <${bravo.email}>`) && mailLog.includes('GMT)'), 'Registered invite logged with local time + (GMT)');
+    });
+
+    await test('8. Join Request E-Mail Notification to Event Owner (with Start Time)', async () => {
+      const mailEvId = psql(`SELECT id FROM sailing_groups WHERE name = 'E2E_MailSuite_${RUN_ID}' LIMIT 1;`);
+      await spec.page.reload({ waitUntil: 'networkidle' });
+      await spec.page.click('#tab-fleet');
+      await spec.page.waitForFunction((id) => !!document.querySelector(`#fh-discover-select option[value="${id}"]`), mailEvId);
+      await spec.page.selectOption('#fh-discover-select', mailEvId);
+      await spec.page.click('#fh-btn-req-join');
+      await spec.page.waitForTimeout(600);
+
+      const mailLog = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /app/dev-mails.log', { encoding: 'utf8' });
+      assert(mailLog.includes(`Join Request from ${spec.alias} to <${alpha.email}>`) && mailLog.includes('GMT)'), 'Owner join-request email logged with local time + (GMT)');
+    });
+
+    await test('9. Event Edit Diff E-Mail to All Members (Owner + Participant) & 1-Hour Reminder', async () => {
+      const mailEvId = psql(`SELECT id FROM sailing_groups WHERE name = 'E2E_MailSuite_${RUN_ID}' LIMIT 1;`);
+      psql(`INSERT INTO group_members (group_id, user_id, role, active_boat_id) VALUES ('${mailEvId}', '${bravo.userId}', 'member', '${bravo.boatId}') ON CONFLICT DO NOTHING;`);
+
+      // Edit event start time to +50 minutes so both Event Updated diff and 1h Reminder trigger
+      const soonIso = new Date(Date.now() + 50 * 60 * 1000).toISOString();
+      const updRes = await alpha.page.evaluate(async ({ gid, tok, startIso }) => {
+        const r = await fetch(`/api/groups/${gid}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+          body: JSON.stringify({ startTime: startIso, locationName: 'Brevik Harbour' })
+        });
+        return r.ok;
+      }, { gid: mailEvId, tok: alpha.token, startIso: soonIso });
+      assert(updRes, 'Event PATCH succeeded');
+      await alpha.page.waitForTimeout(600);
+
+      const mailLogAfterEdit = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /app/dev-mails.log', { encoding: 'utf8' });
+      assert(mailLogAfterEdit.includes(`Event Updated to <${alpha.email}> for "E2E_MailSuite_${RUN_ID}"`) && mailLogAfterEdit.includes('Start Time:'), 'Owner received Event Updated email with Start Time diff');
+      assert(mailLogAfterEdit.includes(`Event Updated to <${bravo.email}> for "E2E_MailSuite_${RUN_ID}"`) && mailLogAfterEdit.includes('Start Time:'), 'Participant received Event Updated email with Start Time diff');
+
+      // Trigger reminder check immediately via container and verify 1-hour reminder emails
+      execSync(`docker compose -f /opt/rcsail/docker-compose.yml exec -T api node -e "import('./dist/routes/groups.js').then(m => m.processEventReminders()).then(() => process.exit(0))"`);
+      const mailLogFinal = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /app/dev-mails.log', { encoding: 'utf8' });
+      assert(mailLogFinal.includes(`1h Reminder to <${alpha.email}> for "E2E_MailSuite_${RUN_ID}"`), 'Owner received 1h Reminder email');
+      assert(mailLogFinal.includes(`1h Reminder to <${bravo.email}> for "E2E_MailSuite_${RUN_ID}"`), 'Participant received 1h Reminder email');
     });
   } finally {
     await browser.close();
