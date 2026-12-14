@@ -96,6 +96,7 @@ async function cleanup() {
     try { psql(`DELETE FROM users WHERE LOWER(email) = LOWER('${u.email}');`); } catch (_) {}
   }
   try { psql(`DELETE FROM users WHERE LOWER(email) = LOWER('e2e_ref_${RUN_ID}@test.local');`); } catch (_) {}
+  try { psql(`DELETE FROM users WHERE LOWER(email) = LOWER('e2e_pwd_${RUN_ID}@test.local');`); } catch (_) {}
   try { psql(`DELETE FROM sailing_groups WHERE name LIKE 'E2E_%_${RUN_ID}%';`); } catch (_) {}
 }
 
@@ -387,6 +388,128 @@ async function cleanup() {
       const mailLogFinal = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /app/dev-mails.log', { encoding: 'utf8' });
       assert(mailLogFinal.includes(`1h Reminder to <${alpha.email}> for "E2E_MailSuite_${RUN_ID}"`), 'Owner received 1h Reminder email');
       assert(mailLogFinal.includes(`1h Reminder to <${bravo.email}> for "E2E_MailSuite_${RUN_ID}"`), 'Participant received 1h Reminder email');
+    });
+
+    await test('10. Change Password Workflow (Wrong Current, Mismatch & Valid Change + Login)', async () => {
+      const pwdEmail = `e2e_pwd_${RUN_ID}@test.local`;
+      const pwdUser = `e2e_pwd_${RUN_ID}`;
+      const passInit = 'InitialPass123!';
+      const passChanged = 'ChangedPass456!';
+
+      // Register & verify dedicated user via API so real argon2 password hash is stored
+      const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 } });
+      const page = await ctx.newPage();
+      await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+
+      await page.evaluate(async ({ email, username, password }) => {
+        await fetch('/api/auth/register', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, username, alias: username, hometown: 'Tyreso, Sweden', password })
+        });
+      }, { email: pwdEmail, username: pwdUser, password: passInit });
+
+      const apiLogs = execSync('docker compose -f /opt/rcsail/docker-compose.yml logs --tail=30 api', { encoding: 'utf8' });
+      const otpMatch = apiLogs.match(new RegExp(`OTP for ${pwdUser} <${pwdEmail}>:\\s*(\\d{6})`));
+      assert(otpMatch, 'OTP found for password test user');
+
+      await page.click('#tab-fleet');
+      await page.click('#fh-tab-act');
+      await page.fill('#fh-act-email', pwdEmail);
+      await page.fill('#fh-act-code', otpMatch[1]);
+      await page.click('#fh-panel-activate button');
+      await page.waitForTimeout(800);
+
+      // Open Change Password modal in Card 1
+      await page.click('button:has-text("Change Password")');
+      await page.waitForSelector('#fh-changepass-modal.open');
+
+      // 1) Mismatched repeat password should be rejected client-side
+      await page.fill('#fh-cp-old', passInit);
+      await page.fill('#fh-cp-new1', passChanged);
+      await page.fill('#fh-cp-new2', 'Mismatch999!');
+      await page.click('#fh-changepass-modal button:has-text("Save New Password")');
+      const errMismatch = await page.locator('#fh-cp-msg').innerText();
+      assert(errMismatch.toLowerCase().includes('do not match'), `Expected mismatch error, got: "${errMismatch}"`);
+
+      // 2) Wrong previous password should be rejected by API
+      await page.fill('#fh-cp-old', 'WrongOldPass!');
+      await page.fill('#fh-cp-new1', passChanged);
+      await page.fill('#fh-cp-new2', passChanged);
+      await page.click('#fh-changepass-modal button:has-text("Save New Password")');
+      await page.waitForTimeout(500);
+      const errWrong = await page.locator('#fh-cp-msg').innerText();
+      assert(errWrong.toLowerCase().includes('incorrect'), `Expected incorrect current password error, got: "${errWrong}"`);
+
+      // 3) Valid previous password + matching new passwords succeeds
+      await page.fill('#fh-cp-old', passInit);
+      await page.fill('#fh-cp-new1', passChanged);
+      await page.fill('#fh-cp-new2', passChanged);
+      await page.click('#fh-changepass-modal button:has-text("Save New Password")');
+      await page.waitForTimeout(700);
+
+      const authMsg = await page.locator('#fh-auth-msg').innerText();
+      assert(authMsg.toLowerCase().includes('updated'), `Expected success confirmation in Card 1, got: "${authMsg}"`);
+
+      // Logout and verify login with new password works
+      await page.click('#fh-auth-logged-in button:has-text("Logout")');
+      await page.click('#fh-tab-login');
+      await page.fill('#fh-login-user', pwdUser);
+      await page.fill('#fh-login-pass', passChanged);
+      await page.click('#fh-panel-login button:has-text("Login")');
+      await page.waitForSelector('#fh-auth-logged-in', { state: 'visible', timeout: 5000 });
+      await ctx.close();
+    });
+
+    await test('11. Forgot Username / Password Recovery Workflow (E-Mail Link -> Reset -> Login)', async () => {
+      const pwdEmail = `e2e_pwd_${RUN_ID}@test.local`;
+      const pwdUser = `e2e_pwd_${RUN_ID}`;
+      const passRecovered = 'RecoveredPass789!';
+
+      const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 } });
+      const page = await ctx.newPage();
+      await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+      await page.click('#tab-fleet');
+
+      // Open Forgot User / Password modal
+      await page.click('button:has-text("Forgot User / Password")');
+      await page.waitForSelector('#fh-forgot-modal.open');
+      await page.fill('#fh-forgot-email', pwdEmail);
+      await page.click('#fh-forgot-modal button:has-text("Send Username & Reset Link")');
+      await page.waitForTimeout(700);
+
+      const forgotMsg = await page.locator('#fh-forgot-msg').innerText();
+      assert(forgotMsg.toLowerCase().includes('sent'), `Expected recovery confirmation, got: "${forgotMsg}"`);
+      await page.click('#fh-forgot-modal button:has-text("Close")');
+
+      // Extract single-use reset URL from dev-mails.log
+      const mailLog = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /app/dev-mails.log', { encoding: 'utf8' });
+      const linkMatch = mailLog.match(new RegExp(`Password Reset for [^<]+ <${pwdEmail}> \\| Username: ${pwdUser} \\| Link: (https?://[^\\s]+reset_token=[a-f0-9]+)`));
+      assert(linkMatch, 'Password reset email with username and unique reset_token link found in dev-mails.log');
+
+      // Open reset link -> auto-opens Set New Password modal
+      await page.goto(linkMatch[1], { waitUntil: 'networkidle' });
+      await page.waitForSelector('#fh-reset-modal.open');
+
+      // Mismatch check
+      await page.fill('#fh-reset-pass1', passRecovered);
+      await page.fill('#fh-reset-pass2', 'DifferentPass000!');
+      await page.click('#fh-reset-modal button:has-text("Save New Password")');
+      const resetMismatch = await page.locator('#fh-reset-msg').innerText();
+      assert(resetMismatch.toLowerCase().includes('do not match'), `Expected mismatch warning on reset modal, got: "${resetMismatch}"`);
+
+      // Valid reset
+      await page.fill('#fh-reset-pass1', passRecovered);
+      await page.fill('#fh-reset-pass2', passRecovered);
+      await page.click('#fh-reset-modal button:has-text("Save New Password")');
+      await page.waitForTimeout(700);
+
+      // Verify login succeeds with recovered username + new password
+      await page.click('#fh-tab-login');
+      await page.fill('#fh-login-user', pwdUser);
+      await page.fill('#fh-login-pass', passRecovered);
+      await page.click('#fh-panel-login button:has-text("Login")');
+      await page.waitForSelector('#fh-auth-logged-in', { state: 'visible', timeout: 5000 });
+      await ctx.close();
     });
   } finally {
     await browser.close();

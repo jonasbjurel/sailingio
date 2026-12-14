@@ -10,7 +10,7 @@ const router = Router();
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 10,
+  max: 50,
   message: { error: 'Too many authentication attempts. Please try again in 15 minutes.' },
 });
 
@@ -357,6 +357,31 @@ router.post('/reset-password', authLimiter, async (req, res: Response) => {
   res.json({ message: 'Password updated! You can now log in with your new password.' });
 });
 
+
+
+// POST /api/auth/change-password — Authenticated password change
+router.post('/change-password', requireAuth, async (req: AuthRequest, res: Response) => {
+  const currentPassword = String(req.body?.currentPassword || '');
+  const newPassword = String(req.body?.newPassword || '');
+
+  if (!currentPassword || newPassword.length < 6) {
+    res.status(400).json({ error: 'Current password and a new password (min 6 characters) are required.' });
+    return;
+  }
+
+  const rows = await query<{ password_hash: string }>(
+    'SELECT password_hash FROM users WHERE id = $1',
+    [req.user!.userId]
+  );
+  if (rows.length === 0 || !(await argon2.verify(rows[0].password_hash, currentPassword))) {
+    res.status(401).json({ error: 'Current password is incorrect.' });
+    return;
+  }
+
+  const newHash = await argon2.hash(newPassword);
+  await query('UPDATE users SET password_hash = $1 WHERE id = $2', [newHash, req.user!.userId]);
+  res.json({ message: 'Password updated successfully.' });
+});
 
 // DELETE /api/auth/me — Permanently delete logged-in skipper account
 router.delete('/me', requireAuth, async (req: AuthRequest, res: Response) => {

@@ -837,6 +837,7 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
           <span>Skipper: <strong id="fh-user-name"></strong> <span class="fh-badge">ACTIVE</span></span>
           <div style="display:flex;gap:6px;">
             <button class="fh-btn sec" onclick="FleetHub.logout()">Logout</button>
+            <button class="fh-btn sec" type="button" onclick="FleetHub.openChangePassModal()">Change Password</button>
             <button class="fh-btn danger" onclick="FleetHub.deleteAccount()">Delete Account</button>
           </div>
         </div>
@@ -1225,6 +1226,32 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
       <div id="fh-reset-msg" class="fh-err"></div>
       <div class="fh-row" style="margin-top:12px;">
         <button class="fh-btn" style="width:100%;padding:11px;" onclick="FleetHub.submitResetPassword()">Save New Password</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CHANGE PASSWORD MODAL -->
+  <div id="fh-changepass-modal" class="fh-modal-backdrop" onclick="if(event.target===this)FleetHub.closeChangePassModal()">
+    <div class="fh-modal" style="max-width:420px;">
+      <div class="fh-modal-hdr">
+        <strong style="font-size:15px;color:var(--cyan);">CHANGE PASSWORD</strong>
+        <button class="fh-btn danger" style="padding:4px 10px;" onclick="FleetHub.closeChangePassModal()">Close</button>
+      </div>
+      <label class="fh-field-lbl">Previous Password</label>
+      <div class="fh-row">
+        <input id="fh-cp-old" class="fh-input" type="password" placeholder="Current password" />
+      </div>
+      <label class="fh-field-lbl">New Password (min 6 chars)</label>
+      <div class="fh-row">
+        <input id="fh-cp-new1" class="fh-input" type="password" placeholder="New password" />
+      </div>
+      <label class="fh-field-lbl">Repeat New Password</label>
+      <div class="fh-row">
+        <input id="fh-cp-new2" class="fh-input" type="password" placeholder="Repeat new password" />
+      </div>
+      <div id="fh-cp-msg" class="fh-err"></div>
+      <div class="fh-row" style="margin-top:12px;">
+        <button class="fh-btn" style="width:100%;padding:11px;" onclick="FleetHub.submitChangePassword()">Save New Password</button>
       </div>
     </div>
   </div>
@@ -5331,6 +5358,44 @@ const FleetHub = (() => {
     }
   }
 
+
+  function openChangePassModal() {
+    const msgEl = document.getElementById('fh-cp-msg');
+    if (msgEl) { msgEl.textContent = ''; msgEl.style.color = '#FF6B63'; }
+    ['fh-cp-old', 'fh-cp-new1', 'fh-cp-new2'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+    document.getElementById('fh-changepass-modal').classList.add('open');
+  }
+
+  function closeChangePassModal() {
+    document.getElementById('fh-changepass-modal').classList.remove('open');
+  }
+
+  async function submitChangePassword() {
+    const msgEl = document.getElementById('fh-cp-msg');
+    try {
+      msgEl.style.color = '#FF6B63';
+      msgEl.textContent = '';
+      const currentPassword = document.getElementById('fh-cp-old').value || '';
+      const p1 = document.getElementById('fh-cp-new1').value || '';
+      const p2 = document.getElementById('fh-cp-new2').value || '';
+      if (!currentPassword) { msgEl.textContent = 'Enter your previous password.'; return; }
+      if (p1.length < 6) { msgEl.textContent = 'New password must be at least 6 characters.'; return; }
+      if (p1 !== p2) { msgEl.textContent = 'New passwords do not match.'; return; }
+      const res = await api('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword: p1 })
+      });
+      closeChangePassModal();
+      setMsg(res.message || 'Password updated successfully.', false);
+      if (typeof showToast === 'function') showToast('Password updated');
+    } catch (e) {
+      msgEl.textContent = e.message;
+    }
+  }
+
   function logout() {
     stopSync(); disconnectVoice();
     cfg.token = ''; cfg.userId = ''; cfg.alias = ''; cfg.username = ''; cfg.activeGroupId = '';
@@ -7047,7 +7112,7 @@ const FleetHub = (() => {
   loadCfg();
 
   return {
-    saveHubUrl, setAuthTab, lookupHometown, register, activate, login, logout, deleteAccount, saveProfile, openForgotModal, closeForgotModal, submitForgotPassword, closeResetModal, submitResetPassword,
+    saveHubUrl, setAuthTab, lookupHometown, register, activate, login, logout, deleteAccount, saveProfile, openForgotModal, closeForgotModal, submitForgotPassword, closeResetModal, submitResetPassword, openChangePassModal, closeChangePassModal, submitChangePassword,
     selectBoat, saveCurrentBoat, deleteCurrentBoat, addBoat, refreshAll,
     onManageEventChange, openCreateModal, closeCreateModal, openParticipantsModal, closeParticipantsModal, deleteEditingEvent, onModalTypeChange, onModalModeChange, lookupModalPlace, submitCreateModal,
     requestJoin, sendInvite, respondInvite, selectActiveGroup,

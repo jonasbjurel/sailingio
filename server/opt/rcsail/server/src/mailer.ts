@@ -47,7 +47,9 @@ export async function sendPasswordResetEmail(
   const fromAddr = process.env.EMAIL_FROM_ADDRESS || 'RC Sailboat Fleet <noreply@yourdomain.se>';
 
   if (!apiKey || apiKey === 're_your_api_key_here') {
-    console.log(`[DEV MAIL] Password Reset for ${alias} <${toEmail}> | Username: ${username} | Link: ${resetUrl}`);
+    const entry = `\n=== [${new Date().toISOString()}] [DEV MAIL] Password Reset for ${alias} <${toEmail}> | Username: ${username} | Link: ${resetUrl} ===\n`;
+    console.log(entry);
+    try { fs.appendFileSync('/app/dev-mails.log', entry); } catch {}
     return;
   }
 
