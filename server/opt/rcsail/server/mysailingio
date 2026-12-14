@@ -32,7 +32,7 @@ usage() {
   echo "  mysailingio --list-users | --list-events"
   echo "  mysailingio --delete-user <email|alias> | --delete-event <name|uuid>"
   echo "  mysailingio --restore [timestamp|sql_file]"
-  echo "  mysailingio --test | --reconfigure | --restart [service] | --backup | --status | --logs [service] | --reset | --uninstall | --help"
+  echo "  mysailingio --start [service] | --stop [service] | --restart [service] | --test | --reconfigure | --backup | --status | --logs [service] | --reset | --uninstall | --help"
 }
 
 require_root() {
@@ -359,6 +359,34 @@ do_test() {
   SITE_ADDRESS="$site_addr" npm test
 }
 
+do_start() {
+  [[ -d "$COMPOSE_DIR" ]] || { red "Not installed at ${APP_DIR}"; exit 1; }
+  cd "$COMPOSE_DIR"
+  if [[ -n "$SERVICE_ARG" ]]; then
+    cyan "Starting service: ${SERVICE_ARG}..."
+    docker compose up -d "$SERVICE_ARG"
+    green "Started ${SERVICE_ARG}."
+  else
+    cyan "Starting all Sailingio services..."
+    docker compose up -d
+    green "All services started."
+  fi
+}
+
+do_stop() {
+  [[ -d "$COMPOSE_DIR" ]] || { red "Not installed at ${APP_DIR}"; exit 1; }
+  cd "$COMPOSE_DIR"
+  if [[ -n "$SERVICE_ARG" ]]; then
+    cyan "Stopping service: ${SERVICE_ARG}..."
+    docker compose stop "$SERVICE_ARG"
+    green "Stopped ${SERVICE_ARG}."
+  else
+    cyan "Stopping all Sailingio services..."
+    docker compose stop
+    green "All services stopped."
+  fi
+}
+
 do_restart() {
   [[ -d "$COMPOSE_DIR" ]] || { red "Not installed at ${APP_DIR}"; exit 1; }
   cd "$COMPOSE_DIR"
@@ -575,6 +603,8 @@ while [[ $# -gt 0 ]]; do
     --backup)    ACTION="backup"; shift ;;
     --status)    ACTION="status"; shift ;;
     --test)      ACTION="test"; shift ;;
+    --start)     ACTION="start"; SERVICE_ARG="${2:-}"; [[ -n "${2:-}" && "${2:0:2}" != "--" ]] && shift; shift ;;
+    --stop)      ACTION="stop"; SERVICE_ARG="${2:-}"; [[ -n "${2:-}" && "${2:0:2}" != "--" ]] && shift; shift ;;
     --restart)   ACTION="restart"; SERVICE_ARG="${2:-}"; [[ -n "${2:-}" && "${2:0:2}" != "--" ]] && shift; shift ;;
     --logs)      ACTION="logs"; SERVICE_ARG="${2:-}"; [[ -n "${2:-}" && "${2:0:2}" != "--" ]] && shift; shift ;;
     --list-users)  ACTION="list_users"; shift ;;
@@ -594,6 +624,8 @@ done
 
 case "$ACTION" in
   test)         do_test ;;
+  start)        do_start ;;
+  stop)         do_stop ;;
   restart)      do_restart ;;
   reconfigure)  do_reconfigure ;;
   install)      do_install ;;
