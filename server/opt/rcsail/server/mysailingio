@@ -3,16 +3,25 @@ set -euo pipefail
 
 APP_DIR="/opt/rcsail"
 SERVICE_USER="sailingio"
-COMPOSE_DIR="$APP_DIR"
-[[ -f "${APP_DIR}/server/docker-compose.yml" && ! -f "${APP_DIR}/docker-compose.yml" ]] && COMPOSE_DIR="${APP_DIR}/server"
+resolve_compose_dir() {
+  COMPOSE_DIR="$APP_DIR"
+  if [[ ! -f "${APP_DIR}/docker-compose.yml" ]]; then
+    if [[ -f "${APP_DIR}/server/opt/rcsail/docker-compose.yml" ]]; then
+      COMPOSE_DIR="${APP_DIR}/server/opt/rcsail"
+    elif [[ -f "${APP_DIR}/server/docker-compose.yml" ]]; then
+      COMPOSE_DIR="${APP_DIR}/server"
+    fi
+  fi
+}
+resolve_compose_dir
 
 BACKUP_DIR="/var/backups/mysailingio"
-DEFAULT_REPO="https://github.com"
+DEFAULT_REPO="https://github.com/jonasbjurel/sailingio.git"
 STABLE_BRANCH="release"
 DEV_BRANCH="main"
 EXPERIMENTAL_BRANCH="experimental"
 
-VERSION_REF="stable"
+VERSION_REF="latest"
 REPO_URL=""
 ACTION=""
 SERVICE_ARG=""
@@ -27,8 +36,8 @@ warn()  { printf "\033[1;33m%s\033[0m\n" "$*"; }
 
 usage() {
   echo "mysailingio — Server Administration CLI"
-  echo "  mysailingio --install [--version stable|dev|experimental|<commitId>] [--repo <github_url>]"
-  echo "  mysailingio --update  [--version stable|dev|experimental|<commitId>]"
+  echo "  mysailingio --install [--version latest|stable|dev|experimental|<commitId>] [--repo <github_url>]"
+  echo "  mysailingio --update  [--version latest|stable|dev|experimental|<commitId>]"
   echo "  mysailingio --list-users | --list-events"
   echo "  mysailingio --delete-user <email|alias> | --delete-event <name|uuid>"
   echo "  mysailingio --restore [timestamp|sql_file]"
@@ -56,17 +65,17 @@ install_dependencies() {
   if [[ "$DISTRO_ID" =~ ^(ubuntu|debian|raspbian|linuxmint|pop)$ ]] || [[ "$DISTRO_LIKE" =~ debian ]]; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -y
-    apt-get install -y ca-certificates curl gnupg git openssl jq ufw chromium nodejs npm
+    apt-get install -y ca-certificates curl gnupg rsync openssl jq ufw chromium nodejs npm
     command -v docker >/dev/null 2>&1 || curl -fsSL https://docker.com | sh
     apt-get install -y docker-compose-plugin || true
     systemctl enable --now docker
   elif [[ "$DISTRO_ID" =~ ^(fedora|rhel|centos|rocky|almalinux)$ ]] || [[ "$DISTRO_LIKE" =~ (rhel|fedora) ]]; then
     PKG_MGR="dnf"; command -v dnf >/dev/null 2>&1 || PKG_MGR="yum"
-    $PKG_MGR install -y ca-certificates curl git openssl jq firewalld chromium nodejs npm
+    $PKG_MGR install -y ca-certificates curl rsync openssl jq firewalld chromium nodejs npm
     command -v docker >/dev/null 2>&1 || curl -fsSL https://docker.com | sh
     systemctl enable --now docker firewalld
   elif [[ "$DISTRO_ID" =~ ^(arch|manjaro|endeavouros)$ ]] || [[ "$DISTRO_LIKE" =~ arch ]]; then
-    pacman -Sy --noconfirm ca-certificates curl git openssl jq docker docker-compose ufw chromium nodejs npm
+    pacman -Sy --noconfirm ca-certificates curl rsync openssl jq docker docker-compose ufw chromium nodejs npm
     systemctl enable --now docker
   else
     warn "Generic Linux fallback for ${DISTRO_ID}..."
@@ -132,20 +141,68 @@ setup_test_bench() {
   fi
 }
 
+run_git() {
+  if [[ "${EUID:-$(id -u)}" -eq 0 ]] && id "$SERVICE_USER" >/dev/null 2>&1; then
+    sudo -u "$SERVICE_USER" git -C "$APP_DIR" "$@"
+  else
+    git -C "$APP_DIR" "$@"
+  fi
+}
+
 checkout_version() {
   local target_ver="$1"
-  cd "$APP_DIR"
-  git fetch --all --tags --prune
+  chown -R "${SERVICE_USER}:${SERVICE_USER}" "$APP_DIR" 2>/dev/null || true
+  run_git fetch --all --tags --prune
   if [[ "$target_ver" == "stable" ]]; then
-    git checkout "$STABLE_BRANCH" && git pull --ff-only origin "$STABLE_BRANCH"
+    run_git checkout "$STABLE_BRANCH" && run_git pull --ff-only origin "$STABLE_BRANCH"
   elif [[ "$target_ver" == "dev" ]]; then
-    git checkout "$DEV_BRANCH" && git pull --ff-only origin "$DEV_BRANCH"
+    run_git checkout "$DEV_BRANCH" && run_git pull --ff-only origin "$DEV_BRANCH"
   elif [[ "$target_ver" == "experimental" ]]; then
-    git checkout "$EXPERIMENTAL_BRANCH" && git pull --ff-only origin "$EXPERIMENTAL_BRANCH"
+    run_git checkout "$EXPERIMENTAL_BRANCH" && run_git pull --ff-only origin "$EXPERIMENTAL_BRANCH"
   else
-    git checkout "$target_ver"
+    run_git checkout "$target_ver"
   fi
-  green "Checked out: $(git rev-parse --short HEAD)"
+  green "Checked out: $(run_git rev-parse --short HEAD)"
+}
+
+fetch_server_files() {
+  local target_ver="$1"
+  local git_ref="$target_ver"
+  if [[ "$target_ver" == "stable" ]]; then
+    git_ref="$STABLE_BRANCH"
+  elif [[ "$target_ver" == "latest" || "$target_ver" == "dev" ]]; then
+    git_ref="$DEV_BRANCH"
+  elif [[ "$target_ver" == "experimental" ]]; then
+    git_ref="$EXPERIMENTAL_BRANCH"
+  fi
+
+  local repo_slug
+  repo_slug=$(echo "$REPO_URL" | sed -E 's|^https?://github\.com/?||; s|\.git$||; s|/$||')
+  local tar_url="https://github.com/${repo_slug}/tarball/${git_ref}"
+  local tmp_dir
+  tmp_dir=$(mktemp -d)
+
+  cyan "Downloading server files (${git_ref}) from ${repo_slug}..."
+  curl -fsSL "$tar_url" -o "${tmp_dir}/release.tar.gz"
+  tar -xzf "${tmp_dir}/release.tar.gz" -C "$tmp_dir"
+
+  local extracted_root
+  extracted_root=$(find "$tmp_dir" -mindepth 1 -maxdepth 1 -type d | head -n 1)
+  local src_sub="${extracted_root}/server/opt/rcsail"
+  [[ -d "$src_sub" ]] || src_sub="${extracted_root}/server"
+
+  if [[ ! -d "$src_sub" ]]; then
+    rm -rf "$tmp_dir"
+    red "Could not find server/opt/rcsail inside downloaded archive."
+    exit 1
+  fi
+
+  mkdir -p "$APP_DIR"
+  rsync -a --delete --exclude='.env' "${src_sub}/" "${APP_DIR}/"
+  echo "${git_ref}" > "${APP_DIR}/.deployed_ref"
+  rm -rf "$tmp_dir"
+  chown -R "${SERVICE_USER}:${SERVICE_USER}" "$APP_DIR" 2>/dev/null || true
+  green "Server files synced to ${APP_DIR} (${git_ref})."
 }
 
 prompt_val() {
@@ -159,6 +216,21 @@ prompt_secret() {
   read -rsp "${txt} [blank=auto]: " out
   echo "" >&2
   echo "${out:-$def}"
+}
+
+sync_postgres_password() {
+  local db_pass
+  db_pass=$(grep -E '^POSTGRES_PASSWORD=' "${COMPOSE_DIR}/.env" | cut -d= -f2- || true)
+  [[ -n "$db_pass" ]] || return 0
+  cyan "Synchronizing PostgreSQL password with .env..."
+  for _ in $(seq 1 15); do
+    if docker compose -f "${COMPOSE_DIR}/docker-compose.yml" exec -T postgres pg_isready -U rcsail >/dev/null 2>&1; then
+      docker compose -f "${COMPOSE_DIR}/docker-compose.yml" exec -T postgres psql -U rcsail -d postgres -c "ALTER USER rcsail WITH PASSWORD '${db_pass}';" >/dev/null 2>&1 || true
+      docker compose -f "${COMPOSE_DIR}/docker-compose.yml" restart api >/dev/null 2>&1 || true
+      break
+    fi
+    sleep 1
+  done
 }
 
 run_config_wizard() {
@@ -282,8 +354,11 @@ CADDYEOF
 
 refresh_cli_link() {
   if [[ -f "${APP_DIR}/server/mysailingio" ]]; then
-    chmod +x "${COMPOSE_DIR}/mysailingio"
-    ln -sf "${COMPOSE_DIR}/mysailingio" /usr/local/bin/mysailingio
+    chmod +x "${APP_DIR}/server/mysailingio"
+    ln -sf "${APP_DIR}/server/mysailingio" /usr/local/bin/mysailingio
+  elif [[ -f "${APP_DIR}/mysailingio" ]]; then
+    chmod +x "${APP_DIR}/mysailingio"
+    ln -sf "${APP_DIR}/mysailingio" /usr/local/bin/mysailingio
   fi
 }
 
@@ -305,25 +380,24 @@ do_install() {
   configure_firewall
   setup_service_user
   [[ -z "$REPO_URL" ]] && REPO_URL=$(prompt_val "GitHub Repository URL" "$DEFAULT_REPO")
-  if [[ -d "${APP_DIR}/.git" ]]; then
-    do_backup
-  else
-    sudo -u "$SERVICE_USER" git clone "$REPO_URL" "$APP_DIR"
-  fi
-  sudo -u "$SERVICE_USER" bash -c "cd '$APP_DIR' && git fetch --all --tags --prune"
-  checkout_version "$VERSION_REF"
+  [[ -f "${APP_DIR}/docker-compose.yml" ]] && do_backup
+  fetch_server_files "$VERSION_REF"
+  COMPOSE_DIR="$APP_DIR"
   refresh_cli_link
   run_config_wizard
   chown -R "${SERVICE_USER}:${SERVICE_USER}" "$APP_DIR" "$BACKUP_DIR"
   setup_test_bench
   sudo -u "$SERVICE_USER" bash -c "cd '$COMPOSE_DIR' && docker compose up -d --build"
+  sync_postgres_password
   green "Install complete! Switch to '${SERVICE_USER}' (su - ${SERVICE_USER}) for non-root management."
 }
 
 do_update() {
-  [[ -d "${APP_DIR}/.git" ]] || { red "Not installed at ${APP_DIR}"; exit 1; }
+  [[ -f "${APP_DIR}/docker-compose.yml" ]] || { red "Not installed at ${APP_DIR}"; exit 1; }
+  [[ -z "$REPO_URL" ]] && REPO_URL="$DEFAULT_REPO"
   do_backup
-  checkout_version "$VERSION_REF"
+  fetch_server_files "$VERSION_REF"
+  COMPOSE_DIR="$APP_DIR"
   refresh_cli_link
   setup_test_bench
   cd "$COMPOSE_DIR" && docker compose up -d --build
@@ -331,9 +405,9 @@ do_update() {
 }
 
 do_status() {
-  if [[ -d "${APP_DIR}/.git" ]]; then
+  if [[ -f "${APP_DIR}/docker-compose.yml" ]]; then
     cd "$APP_DIR"
-    echo "Commit: $(git rev-parse --short HEAD)"
+    echo "Deployed Ref: $(cat "${APP_DIR}/.deployed_ref" 2>/dev/null || echo unknown)"
     docker compose ps
   else
     warn "Not installed at ${APP_DIR}."
@@ -566,6 +640,7 @@ do_reconfigure() {
   run_config_wizard
   cd "$COMPOSE_DIR"
   docker compose up -d --build
+  sync_postgres_password
   green "Reconfiguration complete! Services restarted with updated domain/TLS settings."
 }
 
