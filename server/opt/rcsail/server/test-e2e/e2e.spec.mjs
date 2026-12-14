@@ -574,12 +574,28 @@ async function cleanup() {
       assert(selAfterDecline === '', `Expected empty active event after decline, got "${selAfterDecline}"`);
       assert(wsAfterDecline === 'WS: Offline' && rtcAfterDecline === 'Voice: Off', `Expected WS & Voice off after decline, got ${wsAfterDecline} / ${rtcAfterDecline}`);
 
-      // 3) Approve -> Implicitly starts WS telemetry sync & LiveKit VHF voice
+      // 3) Select event & wait 3.5s (past 3s auto-refresh) -> Modal & dropdown stay stable
+      const pageErrors = [];
+      const onPageErr = (err) => pageErrors.push(err.message);
+      alpha.page.on('pageerror', onPageErr);
+
       await alpha.page.selectOption('#fh-active-select', mailEvId);
       await alpha.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
+      await alpha.page.waitForTimeout(3500);
+      assert(await alpha.page.locator('#fh-consent-modal.open').isVisible(), 'Consent modal stayed open across 3s auto-refresh tick');
+      assert((await alpha.page.locator('#fh-active-select').inputValue()) === mailEvId, 'Selected event persisted while consent modal was open');
+
+      // 4) Approve -> Zero uncaught JS errors, WS & Voice auto-connect, and selection persists
       await alpha.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
       await alpha.page.waitForFunction(() => document.querySelector('#fh-ws-txt')?.innerText === 'WS: Live', null, { timeout: 5000 });
       await alpha.page.waitForFunction(() => document.querySelector('#fh-rtc-txt')?.innerText === 'Voice: Ready', null, { timeout: 6000 });
+      await alpha.page.waitForTimeout(3200);
+
+      alpha.page.off('pageerror', onPageErr);
+      assert(pageErrors.length === 0, `Expected zero uncaught JS errors on consent approval, got: ${pageErrors.join('; ')}`);
+      const voiceErrTxt = (await alpha.page.locator('#fh-voice-msg').innerText()).trim();
+      assert(voiceErrTxt === '', `Expected empty #fh-voice-msg after clean connect, got: "${voiceErrTxt}"`);
+      assert((await alpha.page.locator('#fh-active-select').inputValue()) === mailEvId, 'Active event remained selected after auto-refresh');
       assert(!(await alpha.page.locator('#fh-btn-ptt').isDisabled()), 'PTT button enabled automatically upon consent approval');
     });
   } finally {

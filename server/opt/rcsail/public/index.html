@@ -5688,7 +5688,7 @@ const FleetHub = (() => {
     if (!cfg.hubUrl || !cfg.token || refreshInFlight) return;
     const dSel = document.getElementById('fh-discover-select');
     const aSel = document.getElementById('fh-active-select');
-    if (isBackground && (document.activeElement === dSel || document.activeElement === aSel)) {
+    if (isBackground && (pendingConsentGroupId || document.activeElement === dSel || document.activeElement === aSel)) {
       return;
     }
     refreshInFlight = true;
@@ -6542,6 +6542,8 @@ const FleetHub = (() => {
     }
     cfg.activeGroupId = groupId;
     lastAcceptedConsentGroupId = groupId;
+    const aSelEl = document.getElementById('fh-active-select');
+    if (aSelEl) aSelEl.value = groupId || '';
     saveCfg();
     peers = {};
     renderRoster();
@@ -6744,7 +6746,8 @@ const FleetHub = (() => {
       return setMsg('Log in and select an approved event before starting sync.');
     }
     syncActive = true;
-    document.getElementById('fh-btn-sync').textContent = 'Stop Telemetry Sync';
+    const syncBtn = document.getElementById('fh-btn-sync');
+    if (syncBtn) syncBtn.textContent = 'Stop Telemetry Sync';
     connectWs();
     syncTimer = setInterval(pushLocalTelemetry, 500);
   }
@@ -7160,7 +7163,8 @@ const FleetHub = (() => {
       await lkRoom.localParticipant.setMicrophoneEnabled(false);
 
       setStatus('rtc', 'ok', 'Voice: Ready');
-      document.getElementById('fh-btn-voice').textContent = 'Disconnect Voice';
+      const vBtn = document.getElementById('fh-btn-voice');
+      if (vBtn) vBtn.textContent = 'Disconnect Voice';
       document.getElementById('fh-btn-ptt').disabled = false;
       const wpPtt = document.getElementById('wpPttBtn');
       if (wpPtt) { wpPtt.style.display = 'inline-block'; wpPtt.disabled = false; }
