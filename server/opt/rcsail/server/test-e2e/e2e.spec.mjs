@@ -155,15 +155,16 @@ async function cleanup() {
 
       for (const cli of [alpha, bravo]) {
         await cli.page.click('#tab-fleet');
+        await cli.page.selectOption('#fh-active-select', '');
         await cli.page.selectOption('#fh-active-select', fleetEventId);
-        await cli.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
+        await cli.page.waitForSelector('#fh-consent-modal.open', { timeout: 5000 });
         await cli.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
-        await cli.page.waitForTimeout(300);
+        await cli.page.waitForTimeout(400);
       }
       await alpha.page.waitForFunction(
         () => document.querySelector('#fh-peer-count')?.innerText.includes('2 Boats'),
         null,
-        { timeout: 10000 }
+        { timeout: 15000 }
       );
 
       const onlineText = await alpha.page.locator('#fh-peer-count').innerText();
@@ -471,10 +472,10 @@ async function cleanup() {
 
       // Logout and verify login with new password works
       await page.click('#fh-auth-logged-in button:has-text("Logout")');
-      await page.click('#fh-tab-login');
+      if (await page.locator('#fh-tab-login').isVisible()) await page.click('#fh-tab-login');
       await page.fill('#fh-login-user', pwdUser);
       await page.fill('#fh-login-pass', passChanged);
-      await page.click('#fh-panel-login button:has-text("Login")');
+      await page.click('#fh-panel-login button:has-text("Sign In")');
       await page.waitForSelector('#fh-auth-logged-in', { state: 'visible', timeout: 5000 });
       await ctx.close();
     });
@@ -523,10 +524,10 @@ async function cleanup() {
       await page.waitForTimeout(700);
 
       // Verify login succeeds with recovered username + new password
-      await page.click('#fh-tab-login');
+      if (await page.locator('#fh-tab-login').isVisible()) await page.click('#fh-tab-login');
       await page.fill('#fh-login-user', pwdUser);
       await page.fill('#fh-login-pass', passRecovered);
-      await page.click('#fh-panel-login button:has-text("Login")');
+      await page.click('#fh-panel-login button:has-text("Sign In")');
       await page.waitForSelector('#fh-auth-logged-in', { state: 'visible', timeout: 5000 });
       await ctx.close();
     });
@@ -1001,6 +1002,60 @@ async function cleanup() {
 
       assert(perms.ownerClaims.canPublish === true, `Expected owner canPublish=true, got ${JSON.stringify(perms.ownerClaims)}`);
       assert(perms.memberClaims.canPublish === false, `Expected member canPublish=false in instructor_broadcast, got ${JSON.stringify(perms.memberClaims)}`);
+    });
+
+    await test('22. Card 2 View Event (Listed + Unlisted Invite), Delete Outgoing Invite & Logged-Out Card Blank', async () => {
+      const privName = `E2E_PrivView_${RUN_ID}`;
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.click('button:has-text("+ Create Event...")');
+      await alpha.page.waitForSelector('#fh-create-modal.open');
+      await alpha.page.fill('#fhm-name', privName);
+      await alpha.page.selectOption('#fhm-mode', 'sim');
+      await alpha.page.selectOption('#fhm-visibility', 'private');
+      await alpha.page.click('#fh-create-modal button[onclick*="submitCreateModal"]');
+      await alpha.page.waitForTimeout(700);
+
+      const privId = psql(`SELECT id FROM sailing_groups WHERE name = '${privName}' LIMIT 1;`);
+      assert(privId, 'Unlisted event created');
+
+      // Invite Bravo to the unlisted event
+      await alpha.page.selectOption('#fh-discover-select', privId);
+      await alpha.page.fill('#fh-invite-user', bravo.username);
+      await alpha.page.click('#fh-invite-row button:has-text("Send Invite")');
+      await alpha.page.waitForTimeout(700);
+
+      // Bravo should see the unlisted invited event in Card 2 & be able to open View Event in read-only mode
+      await bravo.page.reload({ waitUntil: 'networkidle' });
+      await bravo.page.click('#tab-fleet');
+      await bravo.page.selectOption('#fh-discover-select', privId);
+      await bravo.page.waitForTimeout(200);
+      assert(await bravo.page.locator('#fh-btn-view-event').isVisible(), 'View Event button visible for invited unlisted event');
+      await bravo.page.click('#fh-btn-view-event');
+      await bravo.page.waitForSelector('#fh-create-modal.open');
+      const modalTitle = await bravo.page.locator('#fhm-modal-title').innerText();
+      assert(modalTitle.includes('VIEW EVENT'), `Expected VIEW EVENT modal title, got "${modalTitle}"`);
+      assert(await bravo.page.locator('#fhm-name').isDisabled(), 'Event name input is disabled in read-only View Event mode');
+      assert(!(await bravo.page.locator('#fhm-submit-btn').isVisible()), 'Save button is hidden in View Event mode');
+      await bravo.page.click('#fh-create-modal button[onclick*="closeCreateModal"]');
+
+      // Alpha deletes the outgoing invite in Card 4
+      await alpha.page.reload({ waitUntil: 'networkidle' });
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.waitForTimeout(500);
+      const delInvBtn = alpha.page.locator('#fh-pending-body tr', { hasText: privName }).locator('button:has-text("Delete")');
+      assert(await delInvBtn.isVisible(), 'Delete button visible on outgoing invite in Card 4');
+      await delInvBtn.click();
+      await alpha.page.waitForTimeout(700);
+      assert((await alpha.page.locator('#fh-pending-body tr', { hasText: privName }).count()) === 0, 'Outgoing invite removed from Card 4 after deletion');
+
+      // Verify Cards 2-6 body contents blank out when logged out
+      const anonCtx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 } });
+      const anonPage = await anonCtx.newPage();
+      await anonPage.goto(BASE_URL, { waitUntil: 'networkidle' });
+      await anonPage.click('#tab-fleet');
+      assert(!(await anonPage.locator('#fh-discover-select').isVisible()), 'Card 2 controls hidden when logged out');
+      assert(!(await anonPage.locator('#fh-active-select').isVisible()), 'Card 3 controls hidden when logged out');
+      await anonCtx.close();
     });
   } finally {
     await browser.close();

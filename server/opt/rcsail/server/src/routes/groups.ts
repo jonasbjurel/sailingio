@@ -196,14 +196,58 @@ router.get('/:id/admin', requireAuth, async (req: AuthRequest, res: Response) =>
     [groupId]
   );
   const pending = await query(
-    `SELECT gi.*, p.username, p.alias, p.hometown
+    `SELECT gi.id, gi.group_id, gi.user_id, gi.direction, gi.status, gi.created_at,
+            p.username, p.alias, p.hometown, false AS is_referral
      FROM group_invites gi
      JOIN profiles p ON p.user_id = gi.user_id
-     WHERE gi.group_id = $1 AND gi.status = 'pending'`,
+     WHERE gi.group_id = $1 AND gi.status = 'pending'
+     UNION ALL
+     SELECT r.id, r.group_id, NULL::uuid AS user_id, 'invite'::text AS direction, 'pending'::text AS status, r.created_at,
+            r.invited_email AS username, r.invited_email AS alias, NULL::text AS hometown, true AS is_referral
+     FROM pending_email_referrals r
+     WHERE r.group_id = $1`,
     [groupId]
   );
 
   res.json({ group, roster, pending, myRole: role });
+});
+
+// DELETE /api/groups/invites/:inviteId — Cancel/delete an outgoing invite or referral (Owner/Admin)
+router.delete('/invites/:inviteId', requireAuth, async (req: AuthRequest, res: Response) => {
+  const inviteId = req.params.inviteId;
+  const userId = req.user!.userId;
+
+  const invRows = await query<{ group_id: string }>(
+    'SELECT group_id FROM group_invites WHERE id = $1 AND status = $2',
+    [inviteId, 'pending']
+  );
+  if (invRows[0]) {
+    const role = await getMemberRole(invRows[0].group_id, userId);
+    if (role !== 'owner' && role !== 'admin') {
+      res.status(403).json({ error: 'Only Owners or Administrators can delete outgoing invites.' });
+      return;
+    }
+    await query('DELETE FROM group_invites WHERE id = $1', [inviteId]);
+    res.json({ ok: true });
+    return;
+  }
+
+  const refRows = await query<{ group_id: string }>(
+    'SELECT group_id FROM pending_email_referrals WHERE id = $1',
+    [inviteId]
+  );
+  if (refRows[0]) {
+    const role = await getMemberRole(refRows[0].group_id, userId);
+    if (role !== 'owner' && role !== 'admin') {
+      res.status(403).json({ error: 'Only Owners or Administrators can delete outgoing invites.' });
+      return;
+    }
+    await query('DELETE FROM pending_email_referrals WHERE id = $1', [inviteId]);
+    res.json({ ok: true });
+    return;
+  }
+
+  res.status(404).json({ error: 'Pending invitation not found.' });
 });
 // PATCH /api/groups/:id — Modify an existing Event (Owner or Admin)
 router.patch('/:id', requireAuth, async (req: AuthRequest, res: Response) => {

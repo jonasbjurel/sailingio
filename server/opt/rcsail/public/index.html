@@ -786,7 +786,7 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
 
       <div id="fh-auth-logged-out">
         <div class="fh-row" style="margin-top:10px;">
-          <button id="fh-tab-login" class="fh-btn" onclick="FleetHub.setAuthTab('login')">Login</button>
+          <button id="fh-tab-login" class="fh-btn sec" style="display:none;" onclick="FleetHub.setAuthTab('login')">Back to Login</button>
           <button id="fh-tab-reg" class="fh-btn sec" onclick="FleetHub.setAuthTab('register')">Create Account</button>
           <button id="fh-tab-act" class="fh-btn sec" onclick="FleetHub.setAuthTab('activate')">Activate Code</button>
         </div>
@@ -797,7 +797,7 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
             <input id="fh-login-pass" class="fh-input" type="password" placeholder="Password" />
           </div>
           <div class="fh-row">
-            <button class="fh-btn" style="flex:1;" onclick="FleetHub.login()">Login</button>
+            <button class="fh-btn" style="flex:1;" onclick="FleetHub.login()">Sign In</button>
             <button class="fh-btn sec" type="button" onclick="FleetHub.openForgotModal()">Forgot User / Password</button>
           </div>
         </div>
@@ -865,7 +865,7 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
     </div>
 
     <!-- CARD 2: EVENTS, REQUEST JOIN & INVITE -->
-    <div class="card">
+    <div class="card" id="fh-card-events">
       <div class="card-title">2. Events, Match Races &amp; Schools</div>
       <div class="fh-row">
         <button class="fh-btn" style="flex:1;" onclick="FleetHub.openCreateModal(false)">+ Create Event...</button>
@@ -890,7 +890,7 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
     </div>
 
     <!-- CARD 3: ACTIVE EVENT & VHF VOICE -->
-    <div class="card">
+    <div class="card" id="fh-card-active">
       <div class="card-title">3. Active Event &amp; VHF Voice</div>
       <div class="fh-row">
         <select id="fh-active-select" class="fh-input" onchange="FleetHub.selectActiveGroup(this.value)">
@@ -922,7 +922,7 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
   </div>
 
   <!-- CARD 4: PENDING INVITES & JOIN APPROVALS -->
-  <div class="card" style="margin-top:12px;">
+  <div class="card" id="fh-card-pending" style="margin-top:12px;">
     <div style="display:flex;justify-content:space-between;align-items:center;">
       <div class="card-title" style="margin:0;">4. Pending Invites &amp; Join Approvals</div>
       <span id="fh-pending-count" class="fh-badge">0 Pending</span>
@@ -943,7 +943,7 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
   </div>
 
   <!-- CARD 5: LIVE EVENT TELEMETRY & STANDINGS -->
-  <div class="card" style="margin-top:12px;">
+  <div class="card" id="fh-card-live" style="margin-top:12px;">
     <div style="display:flex;justify-content:space-between;align-items:center;">
       <div class="card-title" style="margin:0;">5. Live Event Telemetry &amp; Standings</div>
       <span id="fh-peer-count" class="fh-badge">0 Boats Online</span>
@@ -5185,7 +5185,13 @@ const FleetHub = (() => {
       const p = document.getElementById('fh-panel-' + t);
       const b = document.getElementById('fh-tab-' + (t === 'register' ? 'reg' : (t === 'activate' ? 'act' : 'login')));
       if (p) p.style.display = (t === tab) ? 'block' : 'none';
-      if (b) b.className = (t === tab) ? 'fh-btn' : 'fh-btn sec';
+      if (b) {
+        if (t === 'login') {
+          b.style.display = (tab === 'login') ? 'none' : 'inline-block';
+        } else {
+          b.className = (t === tab) ? 'fh-btn' : 'fh-btn sec';
+        }
+      }
     });
     setMsg('');
   }
@@ -5495,6 +5501,39 @@ const FleetHub = (() => {
           ? ('Home position: ' + Number(cfg.homeLat).toFixed(5) + ', ' + Number(cfg.homeLon).toFixed(5))
           : 'Home position: not set';
       }
+    }
+    ['fh-card-events', 'fh-card-active', 'fh-bracket-card', 'fh-card-pending', 'fh-card-live', 'fh-card-series'].forEach(cid => {
+      const cardEl = document.getElementById(cid);
+      if (!cardEl) return;
+      cardEl.style.opacity = loggedIn ? '1' : '0.45';
+      cardEl.style.pointerEvents = loggedIn ? 'auto' : 'none';
+      cardEl.style.userSelect = loggedIn ? 'auto' : 'none';
+      Array.from(cardEl.children).forEach((child, idx) => {
+        if (idx === 0) return;
+        if (!loggedIn) {
+          if (child.dataset.prevDisplay === undefined) child.dataset.prevDisplay = child.style.display || '';
+          child.style.display = 'none';
+        } else if (child.dataset.prevDisplay !== undefined) {
+          child.style.display = child.dataset.prevDisplay;
+          delete child.dataset.prevDisplay;
+        }
+      });
+      cardEl.querySelectorAll('input, select, button, textarea').forEach(el => {
+        el.disabled = !loggedIn;
+      });
+    });
+    if (!loggedIn) {
+      activeGroupsCache = [];
+      discoverGroupsCache = [];
+      lastDiscoverSig = '';
+      lastActiveSig = '';
+      lastPendingSig = '';
+      const dSel = document.getElementById('fh-discover-select');
+      if (dSel) dSel.innerHTML = '<option value="">-- Log in to browse events --</option>';
+      const aSel = document.getElementById('fh-active-select');
+      if (aSel) aSel.innerHTML = '<option value="">-- Log in to select event --</option>';
+      const brCard = document.getElementById('fh-bracket-card');
+      if (brCard) brCard.style.display = 'none';
     }
   }
 
@@ -5909,11 +5948,13 @@ const FleetHub = (() => {
   }
 
   function openViewEventModal() {
+    if (!cfg.token) return setMsg('Log in to your skipper account first.');
     const manageId = document.getElementById('fh-discover-select')?.value || cfg.activeGroupId;
     if (manageId) openCreateModal(true, true);
   }
 
   function openCreateModal(isEdit = false, isReadOnly = false) {
+    if (!cfg.token) return setMsg('Log in to your skipper account first.');
     document.getElementById('fhm-err').textContent = '';
     const manageId = document.getElementById('fh-discover-select')?.value || cfg.activeGroupId;
     const existing = isEdit
@@ -6547,6 +6588,14 @@ const FleetHub = (() => {
     } catch (e) { setMsg(e.message); }
   }
 
+  async function cancelInvite(inviteId) {
+    try {
+      await api('/api/groups/invites/' + inviteId, { method: 'DELETE' });
+      setMsg('Outgoing invitation deleted.', false);
+      await refreshAll();
+    } catch (e) { setMsg(e.message); }
+  }
+
   function renderPending(items) {
     const tbody = document.getElementById('fh-pending-body');
     const badge = document.getElementById('fh-pending-count');
@@ -6560,7 +6609,7 @@ const FleetHub = (() => {
       const btns = canAct
         ? '<button class="fh-btn" style="padding:4px 8px;" onclick="FleetHub.respondInvite(\'' + esc(m.id) + '\',\'accepted\')">Accept</button> ' +
           '<button class="fh-btn danger" style="padding:4px 8px;" onclick="FleetHub.respondInvite(\'' + esc(m.id) + '\',\'declined\')">Decline</button>'
-        : '<span class="fh-muted">Awaiting skipper</span>';
+        : '<button class="fh-btn danger" style="padding:4px 8px;" onclick="FleetHub.cancelInvite(\'' + esc(m.id) + '\')">Delete</button>';
       return '<tr><td><strong>' + esc(m.groupName) + '</strong></td><td>' + esc(m.skipper) + '</td><td><span class="fh-badge">' + esc(m.kind) + '</span></td><td>' + btns + '</td></tr>';
     }).join('');
   }
@@ -7329,7 +7378,7 @@ const FleetHub = (() => {
     saveHubUrl, setAuthTab, lookupHometown, register, activate, login, logout, deleteAccount, saveProfile, openForgotModal, closeForgotModal, submitForgotPassword, closeResetModal, submitResetPassword, openChangePassModal, closeChangePassModal, submitChangePassword,
     selectBoat, saveCurrentBoat, deleteCurrentBoat, addBoat, refreshAll,
     onManageEventChange, openViewEventModal, openCreateModal, closeCreateModal, openParticipantsModal, closeParticipantsModal, deleteEditingEvent, onModalTypeChange, onModalModeChange, lookupModalPlace, submitCreateModal,
-    requestJoin, sendInvite, respondInvite, selectActiveGroup, acceptEventConsent, declineEventConsent,
+    requestJoin, sendInvite, respondInvite, cancelInvite, selectActiveGroup, acceptEventConsent, declineEventConsent,
     openSoundCheck, closeSoundCheck, testSpeakerChime, onSoundCheckMicChange, onSoundCheckGainChange, recordAndPlayEcho, toggleSync, toggleVoice, setMic, onPttDown, onPttUp, getPeerBoats, getActiveBoatColor, onBoatColorInput, getCourseGeometry, computePrestartAutoHeading, computeRegattaRaceAutoHeading, evaluateRrsGiveWayAllModes, evaluateRegattaProgress, loadFleetSeriesScoreboard, recordCurrentHeatResult, generateMatchRaceCup, activateMatchRaceHeat, advanceMatchRaceWinner, toggleRaceAudio, updateRaceClock
   };
 })();
