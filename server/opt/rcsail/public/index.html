@@ -869,6 +869,7 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
       <div class="card-title">2. Events, Match Races &amp; Schools</div>
       <div class="fh-row">
         <button class="fh-btn" style="flex:1;" onclick="FleetHub.openCreateModal(false)">+ Create Event...</button>
+        <button id="fh-btn-view-event" class="fh-btn sec" type="button" style="display:none;" onclick="FleetHub.openViewEventModal()">View Event</button>
         <button id="fh-btn-edit-event" class="fh-btn sec" style="display:none;" onclick="FleetHub.openCreateModal(true)">Edit Event</button>
           <button id="fh-btn-participants" class="fh-btn sec" type="button" style="display:none;" onclick="FleetHub.openParticipantsModal()">Participants</button>
       </div>
@@ -1989,10 +1990,8 @@ const portGybeGround = polarOpt.stbdTackGybeGround;
       } else if (inUpwindZone) {
         if (s.lastTackSide === 1 && relWindToWp < -portBeatGround * 0.96) {
           s.lastTackSide = -1;
-          s.callout = "Tack";
         } else if (s.lastTackSide === -1 && relWindToWp > stbdBeatGround * 0.96) {
           s.lastTackSide = 1;
-          s.callout = "Tack";
         }
         s.targetHdg = (liveTwd + s.lastTackSide * beatAngle + 360) % 360;
         const activeGroundAngle = s.lastTackSide === 1 ? stbdBeatGround : portBeatGround;
@@ -2001,10 +2000,8 @@ const portGybeGround = polarOpt.stbdTackGybeGround;
       } else if (inDownwindZone) {
         if (s.lastTackSide === 1 && relWindToWp < -portGybeGround) {
           s.lastTackSide = -1;
-          s.callout = "Gybe";
         } else if (s.lastTackSide === -1 && relWindToWp > stbdGybeGround) {
           s.lastTackSide = 1;
-          s.callout = "Gybe";
         }
         s.targetHdg = (liveTwd + s.lastTackSide * gybeAngle + 360) % 360;
         const activeGroundAngle = s.lastTackSide === 1 ? stbdGybeGround : portGybeGround;
@@ -2044,7 +2041,7 @@ const portGybeGround = polarOpt.stbdTackGybeGround;
     } else if (currWindSide !== s.prevPhysicalWindSide) {
       s.prevPhysicalWindSide = currWindSide;
       const nowCallMs = Date.now();
-      if (!s.lastManeuverCallMs || (nowCallMs - s.lastManeuverCallMs) > 1500) {
+      if (!s.lastManeuverCallMs || (nowCallMs - s.lastManeuverCallMs) > 3500) {
         s.lastManeuverCallMs = nowCallMs;
         if (!s.callout) {
           s.callout = Math.abs(twaSigned) < 90 ? "Tack" : "Gybe";
@@ -3931,7 +3928,9 @@ const FleetHub = (() => {
   let profGeo = { lat: null, lon: null, formatted: '' };
   let modalPlaceGeo = { lat: null, lon: null, formatted: '' };
   let activeGroupsCache = [];
+  let discoverGroupsCache = [];
   let editingGroupId = null;
+  let viewingReadOnly = false;
   let miniMap = null;
   let miniMarker = null;
   let myBoats = [];
@@ -4011,6 +4010,7 @@ const FleetHub = (() => {
     const needsStartCross = (secToStart <= 0 && window.REGATTA_STATE && window.REGATTA_STATE.legIndex === 0 && !window.REGATTA_STATE.finished);
     if (!isPrestartWindow && !needsStartCross) {
       window.PRESTART_AI.finalCommitted = false;
+      window.PRESTART_AI.forceDownwindTurn = false;
       return null;
     }
 
@@ -4192,13 +4192,13 @@ const FleetHub = (() => {
     if (typeof showToast === 'function') showToast('RRS Rule ' + ruleNum + ': Give way (' + ruleReason + ')');
   }
 
-  function evaluateRrsGiveWayAllModes(bLat, bLon, bHdg, liveTwd, beatAngle) {
+  function evaluateRrsGiveWayAllModes(bLat, bLon, bHdg, liveTwd, beatAngle, overridePeers) {
     const geo = getCourseGeometry();
     if (!geo) return null;
 
     const bx = (bLon - geo.wp1.lon) * geo.mLon;
     const by = (bLat - geo.wp1.lat) * geo.mLat;
-    const peersList = getPeerBoats();
+    const peersList = Array.isArray(overridePeers) ? overridePeers : getPeerBoats();
     if (!peersList.length) return null;
 
     const myRelWind = ((bHdg - liveTwd + 540) % 360) - 180;
@@ -5695,6 +5695,7 @@ const FleetHub = (() => {
     try {
       const ov = await api('/api/groups/overview');
       activeGroupsCache = ov.activeGroups || [];
+      discoverGroupsCache = ov.discoverGroups || [];
       renderActiveGroupMeta();
 
       if (dSel) {
@@ -5704,9 +5705,9 @@ const FleetHub = (() => {
             id: g.id, role: g.my_role,
             label: g.name + ' [' + g.group_type + '] (' + g.my_role.toUpperCase() + ')'
           })),
-          ...(ov.discoverGroups || []).map(g => ({
-            id: g.id, role: 'none',
-            label: g.name + ' [' + g.group_type + '] (Owner: ' + g.owner_alias + ')'
+          ...discoverGroupsCache.map(g => ({
+            id: g.id, role: g.has_pending_invite ? 'invited' : 'none',
+            label: g.name + ' [' + g.group_type + '] (' + (g.has_pending_invite ? 'Invited by ' : 'Owner: ') + g.owner_alias + ')'
           }))
         ];
         const nextDiscoverSig = JSON.stringify(discoverItems);
@@ -5790,18 +5791,47 @@ const FleetHub = (() => {
   }
   startAutoRefresh();
 
+  function updateModalPlaceCoords(lat, lon) {
+    const numLat = Number(lat);
+    const numLon = Number(lon);
+    if (!Number.isFinite(numLat) || !Number.isFinite(numLon)) return;
+    modalPlaceGeo = {
+      ...(modalPlaceGeo || {}),
+      lat: numLat,
+      lon: numLon,
+      formatted: (modalPlaceGeo && modalPlaceGeo.formatted) || (document.getElementById('fhm-place')?.value || '').trim()
+    };
+    const geoEl = document.getElementById('fhm-place-geo');
+    if (geoEl) {
+      geoEl.textContent = 'Event position: ' + numLat.toFixed(5) + ', ' + numLon.toFixed(5);
+    }
+  }
+
   function showMiniVenueMap(lat, lon, label) {
     const box = document.getElementById('fhm-mini-map');
     if (!box || !window.L || lat == null || lon == null) return;
     box.style.display = 'block';
     const slash = String.fromCharCode(47);
     if (!miniMap) {
-      miniMap = L.map('fhm-mini-map', { zoomControl: false, attributionControl: false }).setView([lat, lon], 14);
-      L.tileLayer('https://' + slash + slash + 'arcgisonline.com' + slash + 'ArcGIS' + slash + 'rest' + slash + 'services' + slash + 'World_Street_Map' + slash + 'MapServer' + slash + 'tile' + slash + '{z}' + slash + '{y}' + slash + '{x}', { maxZoom: 18 }).addTo(miniMap);
+      miniMap = L.map('fhm-mini-map', { zoomControl: true, attributionControl: false }).setView([lat, lon], 15);
+      L.tileLayer('https:' + slash + slash + 'server.arcgisonline.com' + slash + 'ArcGIS' + slash + 'rest' + slash + 'services' + slash + 'World_Street_Map' + slash + 'MapServer' + slash + 'tile' + slash + '{z}' + slash + '{y}' + slash + '{x}', { maxZoom: 18 }).addTo(miniMap);
       L.tileLayer('https:' + slash + slash + 'tiles.openseamap.org' + slash + 'seamark' + slash + '{z}' + slash + '{x}' + slash + '{y}.png', { maxZoom: 18 }).addTo(miniMap);
-      miniMarker = L.marker([lat, lon]).addTo(miniMap);
+      miniMarker = L.marker([lat, lon], { draggable: true }).addTo(miniMap);
+      miniMarker.on('drag', (e) => {
+        const pos = e.target.getLatLng();
+        updateModalPlaceCoords(pos.lat, pos.lng);
+      });
+      miniMarker.on('dragend', (e) => {
+        const pos = e.target.getLatLng();
+        updateModalPlaceCoords(pos.lat, pos.lng);
+      });
+      miniMap.on('click', (e) => {
+        if (viewingReadOnly) return;
+        miniMarker.setLatLng(e.latlng);
+        updateModalPlaceCoords(e.latlng.lat, e.latlng.lng);
+      });
     } else {
-      miniMap.setView([lat, lon], 14);
+      miniMap.setView([lat, lon], 15);
       if (miniMarker) miniMarker.setLatLng([lat, lon]);
     }
     if (miniMarker && label) miniMarker.bindPopup(label);
@@ -5840,9 +5870,11 @@ const FleetHub = (() => {
     const opt = dSel.options[dSel.selectedIndex];
     const role = opt ? (opt.dataset.role || 'none') : 'none';
 
+    const viewBtn = document.getElementById('fh-btn-view-event');
     if (!selId) {
       syncParticipantsBtnVisibility();
-    if (editBtn) editBtn.style.display = 'none';
+      if (viewBtn) viewBtn.style.display = 'none';
+      if (editBtn) editBtn.style.display = 'none';
       if (joinBtn) joinBtn.style.display = 'none';
       if (invRow) invRow.style.display = 'none';
       if (metaEl) metaEl.textContent = 'Select an event above to edit, request join, or send invites.';
@@ -5851,27 +5883,48 @@ const FleetHub = (() => {
 
     const isAdmin = (role === 'owner' || role === 'admin');
     syncParticipantsBtnVisibility();
+    if (viewBtn) viewBtn.style.display = 'inline-block';
     if (editBtn) editBtn.style.display = isAdmin ? 'inline-block' : 'none';
     if (invRow) invRow.style.display = isAdmin ? 'flex' : 'none';
     if (joinBtn) joinBtn.style.display = (role === 'none') ? 'inline-block' : 'none';
     if (metaEl) {
       metaEl.textContent = isAdmin
         ? 'You manage this event (' + role.toUpperCase() + ').'
-        : (role === 'member' ? 'You are an approved member of this event.' : 'Public event — request to join.');
+        : (role === 'member' ? 'You are an approved member of this event.' : (role === 'invited' ? 'You have a pending invitation to this event.' : 'Open listed event — view details or request to join.'));
     }
   }
 
-  function openCreateModal(isEdit = false) {
-    // if (!cfg.token) return setMsg('Log in to your skipper account first.');
+  function setCreateModalReadOnly(ro) {
+    viewingReadOnly = !!ro;
+    const m = document.getElementById('fh-create-modal');
+    if (!m) return;
+    m.querySelectorAll('input, select, textarea').forEach(el => { el.disabled = viewingReadOnly; });
+    const subBtn = document.getElementById('fhm-submit-btn');
+    if (subBtn) subBtn.style.display = viewingReadOnly ? 'none' : 'inline-block';
+    const locBtn = m.querySelector('button[onclick*="lookupModalPlace"]');
+    if (locBtn) locBtn.style.display = viewingReadOnly ? 'none' : 'inline-block';
+    if (miniMarker && miniMarker.dragging) {
+      viewingReadOnly ? miniMarker.dragging.disable() : miniMarker.dragging.enable();
+    }
+  }
+
+  function openViewEventModal() {
+    const manageId = document.getElementById('fh-discover-select')?.value || cfg.activeGroupId;
+    if (manageId) openCreateModal(true, true);
+  }
+
+  function openCreateModal(isEdit = false, isReadOnly = false) {
     document.getElementById('fhm-err').textContent = '';
     const manageId = document.getElementById('fh-discover-select')?.value || cfg.activeGroupId;
-    const existing = isEdit ? activeGroupsCache.find(x => x.id === manageId) : null;
-    editingGroupId = existing ? existing.id : null;
+    const existing = isEdit
+      ? (activeGroupsCache.find(x => x.id === manageId) || discoverGroupsCache.find(x => x.id === manageId) || null)
+      : null;
+    editingGroupId = (existing && !isReadOnly) ? existing.id : null;
 
-    document.getElementById('fhm-modal-title').textContent = existing ? 'EDIT EVENT' : 'CREATE EVENT';
+    document.getElementById('fhm-modal-title').textContent = isReadOnly ? 'VIEW EVENT' : (existing ? 'EDIT EVENT' : 'CREATE EVENT');
     document.getElementById('fhm-submit-btn').textContent = existing ? 'Save Event Changes' : 'Create Event';
     const delBtn = document.getElementById('fhm-delete-btn');
-    if (delBtn) delBtn.style.display = (existing && existing.my_role === 'owner') ? 'inline-block' : 'none';
+    if (delBtn) delBtn.style.display = (!isReadOnly && existing && existing.my_role === 'owner') ? 'inline-block' : 'none';
     document.getElementById('fhm-name').value = existing ? (existing.name || '') : '';
     const descEl = document.getElementById('fhm-desc');
     descEl.value = existing ? (existing.description || '') : '';
@@ -5931,9 +5984,13 @@ const FleetHub = (() => {
 
     onModalTypeChange();
     onModalModeChange();
+    setCreateModalReadOnly(isReadOnly);
     document.getElementById('fh-create-modal').classList.add('open');
     if (existing && existing.mode === 'real' && modalPlaceGeo.lat != null) {
       showMiniVenueMap(modalPlaceGeo.lat, modalPlaceGeo.lon, existing.location_name);
+      if (miniMarker && miniMarker.dragging) {
+        isReadOnly ? miniMarker.dragging.disable() : miniMarker.dragging.enable();
+      }
     }
   }
 
@@ -6757,7 +6814,7 @@ const FleetHub = (() => {
     const btn = document.getElementById('fh-btn-sync');
     if (btn) btn.textContent = 'Start Telemetry Sync';
     if (syncTimer) { clearInterval(syncTimer); syncTimer = null; }
-    if (ws) { try { ws.close(); } catch (_) {} ws = null; }
+    if (ws) { try { ws.onclose = null; ws.close(); } catch (_) {} ws = null; }
     setStatus('ws', '', 'WS: Offline');
   }
 
@@ -7271,9 +7328,9 @@ const FleetHub = (() => {
   return {
     saveHubUrl, setAuthTab, lookupHometown, register, activate, login, logout, deleteAccount, saveProfile, openForgotModal, closeForgotModal, submitForgotPassword, closeResetModal, submitResetPassword, openChangePassModal, closeChangePassModal, submitChangePassword,
     selectBoat, saveCurrentBoat, deleteCurrentBoat, addBoat, refreshAll,
-    onManageEventChange, openCreateModal, closeCreateModal, openParticipantsModal, closeParticipantsModal, deleteEditingEvent, onModalTypeChange, onModalModeChange, lookupModalPlace, submitCreateModal,
+    onManageEventChange, openViewEventModal, openCreateModal, closeCreateModal, openParticipantsModal, closeParticipantsModal, deleteEditingEvent, onModalTypeChange, onModalModeChange, lookupModalPlace, submitCreateModal,
     requestJoin, sendInvite, respondInvite, selectActiveGroup, acceptEventConsent, declineEventConsent,
-    openSoundCheck, closeSoundCheck, testSpeakerChime, onSoundCheckMicChange, onSoundCheckGainChange, recordAndPlayEcho, toggleSync, toggleVoice, setMic, onPttDown, onPttUp, getPeerBoats, getActiveBoatColor, onBoatColorInput, getCourseGeometry, computePrestartAutoHeading, computeRegattaRaceAutoHeading, evaluateRrsGiveWayAllModes, loadFleetSeriesScoreboard, recordCurrentHeatResult, generateMatchRaceCup, activateMatchRaceHeat, advanceMatchRaceWinner, toggleRaceAudio, updateRaceClock
+    openSoundCheck, closeSoundCheck, testSpeakerChime, onSoundCheckMicChange, onSoundCheckGainChange, recordAndPlayEcho, toggleSync, toggleVoice, setMic, onPttDown, onPttUp, getPeerBoats, getActiveBoatColor, onBoatColorInput, getCourseGeometry, computePrestartAutoHeading, computeRegattaRaceAutoHeading, evaluateRrsGiveWayAllModes, evaluateRegattaProgress, loadFleetSeriesScoreboard, recordCurrentHeatResult, generateMatchRaceCup, activateMatchRaceHeat, advanceMatchRaceWinner, toggleRaceAudio, updateRaceClock
   };
 })();
 window.FleetHub = FleetHub;

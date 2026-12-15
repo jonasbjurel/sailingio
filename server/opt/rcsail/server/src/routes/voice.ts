@@ -46,10 +46,11 @@ router.post('/:groupId/voice-token', requireAuth, async (req: AuthRequest, res: 
 
   // All members can listen and publish audio; the client UI enforces PTT vs Open Mic
   // based on audio_mode ('ptt_only', 'open_duplex', 'instructor_broadcast') and role.
+  const canPub = audio_mode !== 'instructor_broadcast' || role === 'owner' || role === 'admin';
   at.addGrant({
     roomJoin: true,
     room: `group_${groupId}`,
-    canPublish: true,
+    canPublish: canPub,
     canSubscribe: true,
     canPublishData: true,
   });

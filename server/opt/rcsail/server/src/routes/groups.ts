@@ -48,14 +48,22 @@ router.get('/overview', requireAuth, async (req: AuthRequest, res: Response) => 
   );
 
   const discoverGroups = await query(
-    `SELECT sg.id, sg.name, sg.description, sg.group_type, sg.mode, sg.audio_mode,
-            sg.location_name, sg.start_time, sg.duration_mins,
+    `SELECT sg.*,
             p.alias AS owner_alias, p.hometown AS owner_hometown,
-            (SELECT COUNT(*)::int FROM group_members gm2 WHERE gm2.group_id = sg.id) AS member_count
+            (SELECT COUNT(*)::int FROM group_members gm2 WHERE gm2.group_id = sg.id) AS member_count,
+            EXISTS (
+              SELECT 1 FROM group_invites gi
+              WHERE gi.group_id = sg.id AND gi.user_id = $1 AND gi.direction = 'invite' AND gi.status = 'pending'
+            ) AS has_pending_invite
      FROM sailing_groups sg
      JOIN profiles p ON p.user_id = sg.owner_id
-     WHERE sg.visibility = 'listed'
-       AND (sg.start_time + (sg.duration_mins || ' minutes')::interval) > NOW()
+     WHERE (
+         (sg.visibility = 'listed' AND (sg.start_time + (sg.duration_mins || ' minutes')::interval) > NOW())
+         OR EXISTS (
+           SELECT 1 FROM group_invites gi
+           WHERE gi.group_id = sg.id AND gi.user_id = $1 AND gi.direction = 'invite' AND gi.status = 'pending'
+         )
+       )
        AND NOT EXISTS (SELECT 1 FROM group_members gm WHERE gm.group_id = sg.id AND gm.user_id = $1)
      ORDER BY sg.created_at DESC`,
     [userId]
@@ -93,6 +101,7 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
   }
 
   const safeDesc = String(description || '').slice(0, 360);
+  const safeGroupType = ['casual', 'match_race', 'school'].includes(groupType) ? groupType : 'casual';
   const safeMode = mode === 'sim' ? 'sim' : 'real';
   const safeAudio = ['off', 'ptt_only', 'open_duplex', 'instructor_broadcast'].includes(audioMode)
     ? audioMode : 'ptt_only';

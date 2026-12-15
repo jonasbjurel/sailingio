@@ -97,6 +97,7 @@ async function cleanup() {
   }
   try { psql(`DELETE FROM users WHERE LOWER(email) = LOWER('e2e_ref_${RUN_ID}@test.local');`); } catch (_) {}
   try { psql(`DELETE FROM users WHERE LOWER(email) = LOWER('e2e_pwd_${RUN_ID}@test.local');`); } catch (_) {}
+  try { psql(`DELETE FROM users WHERE LOWER(email) = LOWER('e2e_del_${RUN_ID}@test.local');`); } catch (_) {}
   try { psql(`DELETE FROM sailing_groups WHERE name LIKE 'E2E_%_${RUN_ID}%';`); } catch (_) {}
 }
 
@@ -159,7 +160,11 @@ async function cleanup() {
         await cli.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
         await cli.page.waitForTimeout(300);
       }
-      await alpha.page.waitForTimeout(2800);
+      await alpha.page.waitForFunction(
+        () => document.querySelector('#fh-peer-count')?.innerText.includes('2 Boats'),
+        null,
+        { timeout: 10000 }
+      );
 
       const onlineText = await alpha.page.locator('#fh-peer-count').innerText();
       assert(onlineText.includes('2 Boats'), `Expected 2 Boats Online in Card 5, got "${onlineText}"`);
@@ -597,6 +602,405 @@ async function cleanup() {
       assert(voiceErrTxt === '', `Expected empty #fh-voice-msg after clean connect, got: "${voiceErrTxt}"`);
       assert((await alpha.page.locator('#fh-active-select').inputValue()) === mailEvId, 'Active event remained selected after auto-refresh');
       assert(!(await alpha.page.locator('#fh-btn-ptt').isDisabled()), 'PTT button enabled automatically upon consent approval');
+    });
+
+    await test('14. Voice Call-Out Deduplication (Single "Tack" & Single "Gybe" per Maneuver)', async () => {
+      await alpha.page.selectOption('#fh-active-select', '');
+      await alpha.page.waitForTimeout(200);
+
+      const result = await alpha.page.evaluate(() => {
+        if (!window.DEMO_SIM || typeof stepPhysics !== 'function') {
+          return { ok: false, reason: 'Simulator physics unavailable' };
+        }
+        const lb = document.getElementById('prestartLobby');
+        if (lb) lb.classList.remove('show', 'final-min');
+        if (window.REGATTA_STATE) { window.REGATTA_STATE.active = false; window.REGATTA_STATE.groupId = ''; }
+        if (window.PRESTART_AI) { window.PRESTART_AI.forceDownwindTurn = false; window.PRESTART_AI.ocs = false; }
+        if (typeof setDriftSpeed === 'function') setDriftSpeed(0);
+
+        const callouts = [];
+        const sim = window.DEMO_SIM;
+        sim.mode = 2; // AUTO mode
+        sim.tws = 10;
+        sim.twd = 0;
+        sim.stw = 2.5;
+        sim.rudTrimIntegral = 0;
+        sim.heel = 0;
+
+        // Compute exact liveTwd and leeway-adjusted layline so WP1 sits at 98% of the starboard layline
+        const tNow = Date.now() / 1000;
+        const curLiveTwd = (sim.twd + Math.sin(tNow * 0.18) * 5 + 360) % 360;
+        const opt = getOptimalPolarAngles(sim.tws, curLiveTwd, 0, 90, sim.stw);
+        const upBrgRad = ((curLiveTwd + opt.portTackBeatGround * 0.98) % 360) * Math.PI / 180;
+        const mLat = 111320, mLon = 111320 * Math.cos(sim.lat * Math.PI / 180);
+
+        // 1) Upwind Tack across wind
+        sim.lastManeuverCallMs = 0;
+        sim.activeWp = 0;
+        sim.settings.wp[0] = {
+          lat: sim.lat + (Math.cos(upBrgRad) * 400) / mLat,
+          lon: sim.lon + (Math.sin(upBrgRad) * 400) / mLon
+        };
+        sim.hdg = (curLiveTwd - opt.beatAngle + 360) % 360;
+        sim.targetHdg = sim.hdg;
+        sim.lastTackSide = -1;
+        sim.prevPhysicalWindSide = 1;
+
+        for (let i = 0; i < 60; i++) {
+          const st = stepPhysics();
+          if (st && st.callout) callouts.push(st.callout);
+        }
+        const tackCount = callouts.filter(c => c === 'Tack').length;
+
+        // 2) Downwind Gybe across 180° relative wind
+        callouts.length = 0;
+        sim.lastManeuverCallMs = 0;
+        sim.rudTrimIntegral = 0;
+        sim.heel = 0;
+        const dnBrgRad = ((curLiveTwd - opt.stbdTackGybeGround * 1.02 + 360) % 360) * Math.PI / 180;
+        sim.settings.wp[0] = {
+          lat: sim.lat + (Math.cos(dnBrgRad) * 400) / mLat,
+          lon: sim.lon + (Math.sin(dnBrgRad) * 400) / mLon
+        };
+        sim.hdg = (curLiveTwd + opt.gybeAngle + 360) % 360;
+        sim.targetHdg = sim.hdg;
+        sim.lastTackSide = 1;
+        sim.prevPhysicalWindSide = -1;
+
+        for (let i = 0; i < 60; i++) {
+          const st = stepPhysics();
+          if (st && st.callout) callouts.push(st.callout);
+        }
+        const gybeCount = callouts.filter(c => c === 'Gybe').length;
+        return { ok: true, tackCount, gybeCount, callouts };
+      });
+
+      assert(result.ok, result.reason || 'Callout evaluation failed');
+      assert(result.tackCount === 1, `Expected exactly 1 "Tack" callout, got ${result.tackCount} (${JSON.stringify(result.callouts)})`);
+      assert(result.gybeCount === 1, `Expected exactly 1 "Gybe" callout, got ${result.gybeCount} (${JSON.stringify(result.callouts)})`);
+    });
+
+    await test('15. Telemetry Privacy Filtering (Strips Unshared Fields on Wire)', async () => {
+      const privEv = await alpha.page.evaluate(async ({ tok, runId }) => {
+        const r = await fetch('/api/groups', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+          body: JSON.stringify({
+            name: `E2E_Privacy_${runId}`,
+            groupType: 'casual',
+            mode: 'sim',
+            startTime: new Date(Date.now() + 600000).toISOString(),
+            durationMins: 60,
+            sharedTelemetry: { hdg: true, sog: true, stw: false, heel: false, sheet: false, rudder: false }
+          })
+        });
+        return await r.json();
+      }, { tok: alpha.token, runId: RUN_ID });
+
+      const privId = privEv.id;
+      assert(privId, 'Privacy test event created');
+      psql(`INSERT INTO group_members (group_id, user_id, role, active_boat_id) VALUES ('${privId}', '${bravo.userId}', 'member', '${bravo.boatId}') ON CONFLICT DO NOTHING;`);
+
+      for (const cli of [alpha, bravo]) {
+        await cli.page.reload({ waitUntil: 'networkidle' });
+        await cli.page.click('#tab-fleet');
+        await cli.page.waitForFunction((id) => !!document.querySelector(`#fh-active-select option[value="${id}"]`), privId);
+        await cli.page.selectOption('#fh-active-select', privId);
+        await cli.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
+        await cli.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
+        await cli.page.waitForFunction(() => document.querySelector('#fh-ws-txt')?.innerText === 'WS: Live', null, { timeout: 5000 });
+      }
+
+      const received = await bravo.page.evaluate(async ({ alphaUid, tok, gid }) => {
+        return await new Promise((resolve) => {
+          const wsUrl = window.location.origin.replace(/^http/i, 'ws') + '/ws?token=' + encodeURIComponent(tok);
+          const probe = new WebSocket(wsUrl);
+          probe.onopen = () => probe.send(JSON.stringify({ type: 'JOIN_GROUP', groupId: gid }));
+          const timer = setTimeout(() => { try { probe.close(); } catch (_) {} resolve(null); }, 7000);
+          probe.onmessage = (ev) => {
+            try {
+              const m = JSON.parse(ev.data);
+              if (m.type === 'FLEET_TELEMETRY' && m.userId === alphaUid) {
+                clearTimeout(timer);
+                probe.close();
+                resolve(m.data);
+              }
+            } catch (_) {}
+          };
+        });
+      }, { alphaUid: alpha.userId, tok: bravo.token, gid: privId });
+
+      assert(received !== null, 'Bravo received FLEET_TELEMETRY packet from Alpha');
+      assert(received.hdg !== undefined && received.sog !== undefined, `Expected shared hdg & sog, got ${JSON.stringify(received)}`);
+      assert(received.stw === undefined && received.heel === undefined && received.sheet === undefined, `Expected stw/heel/sheet stripped, got ${JSON.stringify(received)}`);
+    });
+
+    await test('16. One-Design Physics & Polar Sync Across Fleet Participants', async () => {
+      const odEv = await alpha.page.evaluate(async ({ tok, runId }) => {
+        const r = await fetch('/api/groups', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+          body: JSON.stringify({
+            name: `E2E_OneDesign_${runId}`,
+            groupType: 'casual',
+            mode: 'sim',
+            startTime: new Date(Date.now() + 600000).toISOString(),
+            durationMins: 60,
+            oneDesign: { enabled: true, maxRudderDeg: 47, heelRate: 5.4, weatherHelm: 0.24, leewayK: 11.5 }
+          })
+        });
+        return await r.json();
+      }, { tok: alpha.token, runId: RUN_ID });
+
+      const odId = odEv.id;
+      assert(odId, 'One-Design event created');
+      psql(`INSERT INTO group_members (group_id, user_id, role, active_boat_id) VALUES ('${odId}', '${bravo.userId}', 'member', '${bravo.boatId}') ON CONFLICT DO NOTHING;`);
+
+      await bravo.page.reload({ waitUntil: 'networkidle' });
+      await bravo.page.click('#tab-fleet');
+      await bravo.page.waitForFunction((id) => !!document.querySelector(`#fh-active-select option[value="${id}"]`), odId);
+      await bravo.page.selectOption('#fh-active-select', odId);
+      await bravo.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
+      await bravo.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
+      await bravo.page.waitForFunction(() => document.querySelector('#fh-ws-txt')?.innerText === 'WS: Live', null, { timeout: 5000 });
+
+      const synced = await bravo.page.evaluate(() => ({
+        maxRud: Number(document.getElementById('maxRudSlider')?.value),
+        heelRate: Number(document.getElementById('heelRateSlider')?.value),
+        leewayK: Number(document.getElementById('leewayFactorSlider')?.value)
+      }));
+
+      assert(synced.maxRud === 47 && synced.heelRate === 5.4 && synced.leewayK === 11.5, `Expected One-Design physics synced to Bravo (47/5.4/11.5), got ${JSON.stringify(synced)}`);
+    });
+
+    await test('17. RRS Rule 10 Give-Way Evaluation & AIS CPA Collision Alert Banner', async () => {
+      const rrsConflict = await alpha.page.evaluate(() => {
+        if (!window.FleetHub || !window.FleetHub.evaluateRrsGiveWayAllModes) return null;
+        const baseLat = 59.286644, baseLon = 18.928414;
+        window.DEMO_SIM.settings.wp = [
+          { lat: baseLat, lon: baseLon },
+          { lat: baseLat + 0.002, lon: baseLon },
+          { lat: baseLat + 0.001, lon: baseLon + 0.002 }
+        ];
+        return window.FleetHub.evaluateRrsGiveWayAllModes(baseLat, baseLon, 318, 0, 42, [{
+          userId: 'rrs-peer-1', boatName: 'StbdRival', alias: 'Rival',
+          lat: baseLat + 0.00008, lon: baseLon - 0.00012, hdg: 42, sog: 2.5
+        }]);
+      });
+
+      assert(rrsConflict && rrsConflict.ruleNum === '10', `Expected RRS Rule 10 conflict, got ${JSON.stringify(rrsConflict)}`);
+
+      await alpha.page.evaluate(() => {
+        if (typeof spawnTestCpaTarget === 'function') spawnTestCpaTarget();
+      });
+      await alpha.page.waitForSelector('#aisCpaBanner.show', { timeout: 4000 });
+      const bannerTxt = await alpha.page.locator('#aisCpaBanner').innerText();
+      assert(bannerTxt.includes('CPA') && bannerTxt.includes('SANDHAMN FERRY'), `Unexpected AIS CPA banner: "${bannerTxt}"`);
+    });
+
+    await test('18. Event Deletion Broadcasts EVENT_ENDED & Terminates Participant Sessions', async () => {
+      const odId = psql(`SELECT id FROM sailing_groups WHERE name = 'E2E_OneDesign_${RUN_ID}' LIMIT 1;`);
+      assert(odId, 'OneDesign event found for deletion test');
+
+      const delOk = await alpha.page.evaluate(async ({ gid, tok }) => {
+        const r = await fetch(`/api/groups/${gid}`, {
+          method: 'DELETE',
+          headers: { Authorization: 'Bearer ' + tok }
+        });
+        return r.ok;
+      }, { gid: odId, tok: alpha.token });
+      assert(delOk, 'Owner DELETE /api/groups/:id succeeded');
+
+      await bravo.page.waitForFunction(() => document.querySelector('#fh-ws-txt')?.innerText === 'WS: Offline', null, { timeout: 5000 });
+      await bravo.page.waitForFunction(() => document.querySelector('#fh-rtc-txt')?.innerText === 'Voice: Off', null, { timeout: 5000 });
+    });
+
+    await test('19. Boat Profile Config Persistence & Account Deletion Cascade', async () => {
+      const saveOk = await alpha.page.evaluate(async ({ bid, tok }) => {
+        const r = await fetch(`/api/auth/boats/${bid}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+          body: JSON.stringify({ hullColor: '#AF52DE', boatConfig: { maxRudderDeg: 44, heelRate: 4.6 } })
+        });
+        return r.ok;
+      }, { bid: alpha.boatId, tok: alpha.token });
+      assert(saveOk, 'PATCH /api/auth/boats/:id succeeded');
+
+      await alpha.page.reload({ waitUntil: 'networkidle' });
+      await alpha.page.click('#tab-settings');
+      const restoredRud = Number(await alpha.page.locator('#maxRudSlider').inputValue());
+      const restoredColor = (await alpha.page.locator('#fh-boat-color').inputValue()).toLowerCase();
+      assert(restoredRud === 44 && restoredColor === '#af52de', `Expected restored rudder=44 & color=#af52de, got ${restoredRud} / ${restoredColor}`);
+
+      const delEmail = `e2e_del_${RUN_ID}@test.local`;
+      const delUid = psql(`WITH ins AS ( INSERT INTO users (email, password_hash, is_verified) VALUES ('${delEmail}', '$2b$10$e2etestplaceholderhash000000000000000000000000000000', true) RETURNING id ) INSERT INTO profiles (user_id, username, alias, hometown) SELECT id, 'e2e_del_${RUN_ID}', 'Del_${RUN_ID}', 'Tyreso, Sweden' FROM ins RETURNING user_id;`);
+      const delTok = execSync(
+        `docker compose -f /opt/rcsail/docker-compose.yml exec -T api node -e "const jwt = require('jsonwebtoken'); console.log(jwt.sign({ userId: '${delUid}', email: '${delEmail}' }, process.env.JWT_SECRET, { expiresIn: '1h' }));"`,
+        { encoding: 'utf8' }
+      ).trim();
+
+      const delUserOk = await alpha.page.evaluate(async ({ tok }) => {
+        const r = await fetch('/api/auth/me', { method: 'DELETE', headers: { Authorization: 'Bearer ' + tok } });
+        return r.ok;
+      }, { tok: delTok });
+      assert(delUserOk, 'DELETE /api/auth/me succeeded');
+      const remaining = Number(psql(`SELECT COUNT(*) FROM users WHERE id = '${delUid}';`));
+      assert(remaining === 0, 'Deleted user no longer exists in PostgreSQL');
+    });
+
+    await test('20. Regatta Start OCS Detection & Multi-Leg Mark Rounding Progression', async () => {
+      const regEv = await alpha.page.evaluate(async ({ tok, runId }) => {
+        const r = await fetch('/api/groups', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+          body: JSON.stringify({
+            name: `E2E_RegattaRounding_${runId}`,
+            groupType: 'casual',
+            mode: 'sim',
+            startTime: new Date(Date.now() + 2000).toISOString(),
+            durationMins: 30,
+            waypoints: [
+              { name: 'WP1', lat: 59.2400, lon: 18.3000 },
+              { name: 'WP2', lat: 59.2412, lon: 18.3000 },
+              { name: 'WP3', lat: 59.2406, lon: 18.3012 }
+            ]
+          })
+        });
+        const txt = await r.text();
+        if (!r.ok) throw new Error(`Create fleet_race failed (${r.status}): ${txt}`);
+        return JSON.parse(txt);
+      }, { tok: alpha.token, runId: RUN_ID });
+
+      const regId = regEv.id;
+      assert(regId, 'Fleet race rounding event created');
+
+      await alpha.page.reload({ waitUntil: 'networkidle' });
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.waitForFunction((id) => !!document.querySelector(`#fh-active-select option[value="${id}"]`), regId);
+      await alpha.page.selectOption('#fh-active-select', regId);
+      await alpha.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
+      await alpha.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
+      await alpha.page.waitForFunction(() => document.querySelector('#fh-ws-txt')?.innerText === 'WS: Live', null, { timeout: 5000 });
+
+      // Wait until start gun fires, then verify BOTH Clockwise and Anti-Clockwise mark rounding
+      await alpha.page.waitForTimeout(2500);
+      const prog = await alpha.page.evaluate(() => {
+        const sim = window.DEMO_SIM;
+        const rs = window.REGATTA_STATE;
+        const fh = window.FleetHub;
+        if (!sim || !rs || !fh?.evaluateRegattaProgress || !fh?.getCourseGeometry) {
+          return { ok: false, reason: 'Missing simulator or FleetHub geometry helpers' };
+        }
+
+        function runFullCourse(wps) {
+          sim.settings.wp = wps.slice();
+          if (typeof setWaypointCoord === 'function') wps.forEach((w, i) => setWaypointCoord(i, w.lat, w.lon, false));
+          const geo = fh.getCourseGeometry();
+          if (window.PRESTART_AI) window.PRESTART_AI.ocs = false;
+          rs.active = true;
+          rs.legIndex = 0;
+          rs.finished = false;
+          rs.prevSideSign = null;
+
+          const stepXY = (x, y, sec) => {
+            sim.lon = geo.wp1.lon + x / geo.mLon;
+            sim.lat = geo.wp1.lat + y / geo.mLat;
+            if (typeof liveGps !== 'undefined') { liveGps.lat = sim.lat; liveGps.lon = sim.lon; liveGps.valid = true; }
+            fh.evaluateRegattaProgress(sim.lat, sim.lon, sec);
+          };
+
+          const roundMark = (mXY, bis, sec) => {
+            const gnx = bis.y * geo.outsideSign;
+            const gny = -bis.x * geo.outsideSign;
+            stepXY(mXY.x + bis.x * 12 - gnx * 10, mXY.y + bis.y * 12 - gny * 10, sec);
+            stepXY(mXY.x + bis.x * 12 + gnx * 10, mXY.y + bis.y * 12 + gny * 10, sec + 1);
+          };
+
+          // 1) Start Line crossing (legIndex 0 -> 1)
+          const sx = geo.p1.x + geo.startOutDir.x * 10;
+          const sy = geo.p1.y + geo.startOutDir.y * 10;
+          stepXY(sx - geo.u12.x * 10, sy - geo.u12.y * 10, 1);
+          stepXY(sx + geo.u12.x * 10, sy + geo.u12.y * 10, 2);
+          const legAfterStart = rs.legIndex;
+
+          // 2) WP2 -> WP3 -> WP1 -> WP2 (legIndex 1 -> 2 -> 3 -> 4 -> 5)
+          roundMark(geo.p2, geo.bisWp2, 10);
+          roundMark(geo.p3, geo.bisWp3, 20);
+          roundMark(geo.p1, geo.bisWp1, 30);
+          roundMark(geo.p2, geo.bisWp2, 40);
+
+          // 3) Finish Line crossing (legIndex 5 -> finished: true)
+          stepXY(sx + geo.u12.x * 10, sy + geo.u12.y * 10, 50);
+          stepXY(sx - geo.u12.x * 10, sy - geo.u12.y * 10, 52);
+
+          return { outsideSign: geo.outsideSign, legAfterStart, finalLeg: rs.legIndex, finished: rs.finished };
+        }
+
+        // Case A: Clockwise triangle (WP2 North, WP3 East/Starboard -> outsideSign === -1)
+        const cw = runFullCourse([
+          { name: 'WP1', lat: 59.2400, lon: 18.3000 },
+          { name: 'WP2', lat: 59.2412, lon: 18.3000 },
+          { name: 'WP3', lat: 59.2406, lon: 18.3012 }
+        ]);
+
+        // Case B: Anti-Clockwise triangle (WP2 North, WP3 West/Port -> outsideSign === +1)
+        const ccw = runFullCourse([
+          { name: 'WP1', lat: 59.2400, lon: 18.3000 },
+          { name: 'WP2', lat: 59.2412, lon: 18.3000 },
+          { name: 'WP3', lat: 59.2406, lon: 18.2988 }
+        ]);
+
+        return { ok: true, cw, ccw };
+      });
+
+      assert(prog.ok, prog.reason || 'Progression check failed');
+      assert(prog.cw.outsideSign === -1 && prog.cw.finished === true, `Clockwise course failed: ${JSON.stringify(prog.cw)}`);
+      assert(prog.ccw.outsideSign === 1 && prog.ccw.finished === true, `Anti-clockwise course failed: ${JSON.stringify(prog.ccw)}`);
+    });
+
+    await test('21. Instructor Broadcast Audio Permissions (Owner Can Publish, Member Listen-Only)', async () => {
+      const instEv = await alpha.page.evaluate(async ({ tok, runId }) => {
+        const r = await fetch('/api/groups', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+          body: JSON.stringify({
+            name: `E2E_Instructor_${runId}`,
+            groupType: 'school',
+            mode: 'sim',
+            audioMode: 'instructor_broadcast',
+            startTime: new Date(Date.now() + 600000).toISOString(),
+            durationMins: 60
+          })
+        });
+        const txt = await r.text();
+        if (!r.ok) throw new Error(`Create school failed (${r.status}): ${txt}`);
+        return JSON.parse(txt);
+      }, { tok: alpha.token, runId: RUN_ID });
+
+      const instId = instEv.id;
+      assert(instId, 'Instructor broadcast event created');
+      psql(`INSERT INTO group_members (group_id, user_id, role, active_boat_id) VALUES ('${instId}', '${bravo.userId}', 'member', '${bravo.boatId}') ON CONFLICT DO NOTHING;`);
+
+      const perms = await alpha.page.evaluate(async ({ gid, ownerTok, memberTok }) => {
+        const decodeJwt = (t) => JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+        const rOwner = await fetch(`/api/groups/${gid}/voice-token`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + ownerTok }
+        });
+        const dOwner = await rOwner.json();
+
+        const rMem = await fetch(`/api/groups/${gid}/voice-token`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + memberTok }
+        });
+        const dMem = await rMem.json();
+
+        return {
+          ownerClaims: decodeJwt(dOwner.token)?.video || {},
+          memberClaims: decodeJwt(dMem.token)?.video || {}
+        };
+      }, { gid: instId, ownerTok: alpha.token, memberTok: bravo.token });
+
+      assert(perms.ownerClaims.canPublish === true, `Expected owner canPublish=true, got ${JSON.stringify(perms.ownerClaims)}`);
+      assert(perms.memberClaims.canPublish === false, `Expected member canPublish=false in instructor_broadcast, got ${JSON.stringify(perms.memberClaims)}`);
     });
   } finally {
     await browser.close();

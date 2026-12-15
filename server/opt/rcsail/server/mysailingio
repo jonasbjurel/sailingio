@@ -7,6 +7,8 @@ COMPOSE_DIR="$APP_DIR"
 [[ -f "${APP_DIR}/server/docker-compose.yml" && ! -f "${APP_DIR}/docker-compose.yml" ]] && COMPOSE_DIR="${APP_DIR}/server"
 
 BACKUP_DIR="/var/backups/mysailingio"
+SUPERVISE_PID_FILE="${BACKUP_DIR}/mysailingio-supervise.pid"
+SUPERVISE_LOG_FILE="${BACKUP_DIR}/mysailingio-supervise.log"
 DEFAULT_REPO="https://github.com"
 STABLE_BRANCH="release"
 DEV_BRANCH="main"
@@ -20,6 +22,11 @@ USER_ARG=""
 EVENT_ARG=""
 RESTORE_ARG=""
 
+SUPERVISE_ACTION=""
+SUPERVISE_MAILTO=""
+SUPERVISE_CONSECUTIVE=3
+SUPERVISE_INTERVAL=60
+
 red()   { printf "\033[1;31m%s\033[0m\n" "$*"; }
 green() { printf "\033[1;32m%s\033[0m\n" "$*"; }
 cyan()  { printf "\033[1;36m%s\033[0m\n" "$*"; }
@@ -32,6 +39,7 @@ usage() {
   echo "  mysailingio --list-users | --list-events"
   echo "  mysailingio --delete-user <email|alias> | --delete-event <name|uuid>"
   echo "  mysailingio --restore [timestamp|sql_file]"
+  echo "  mysailingio --supervise <start|stop> [--mailto <email>] [--consecutive <N>] [--interval <minutes>]"
   echo "  mysailingio --start [service] | --stop [service] | --restart [service] | --test | --reconfigure | --backup | --status | --logs [service] | --reset | --uninstall | --help"
 }
 
@@ -199,15 +207,23 @@ run_config_wizard() {
   lk_secret=$(openssl rand -hex 24)
   green "Generated cryptographic secrets for PostgreSQL, JWT, and LiveKit."
 
-  local cfg_smtp smtp_host smtp_port smtp_user smtp_pass smtp_from
-  cfg_smtp=$(prompt_val "Configure SMTP for password-reset & invite emails? (y/n)" "n")
+  local cfg_smtp smtp_host smtp_port smtp_user smtp_pass smtp_from supervise_mailto
+  local existing_supervise_mailto=""
+  if [[ -f "${COMPOSE_DIR}/.env" ]]; then
+    existing_supervise_mailto=$(grep -E '^SUPERVISE_MAILTO=' "${COMPOSE_DIR}/.env" | cut -d= -f2- || true)
+  fi
+  cfg_smtp=$(prompt_val "Configure SMTP for password-reset, invites & supervision alerts? (y/n)" "n")
   smtp_host="" ; smtp_port="587" ; smtp_user="" ; smtp_pass="" ; smtp_from="noreply@${site_addr}"
+  supervise_mailto="${existing_supervise_mailto}"
   if [[ "$cfg_smtp" =~ ^[Yy]$ ]]; then
     smtp_host=$(prompt_val "SMTP Host" "https://example.com")
     smtp_port=$(prompt_val "SMTP Port" "587")
     smtp_user=$(prompt_val "SMTP Username" "")
     smtp_pass=$(prompt_secret "SMTP Password" "")
     smtp_from=$(prompt_val "SMTP From Address" "noreply@${site_addr}")
+    supervise_mailto=$(prompt_val "Supervision Alert Recipient Email (--mailto default)" "${existing_supervise_mailto:-${smtp_user}}")
+  else
+    supervise_mailto=$(prompt_val "Supervision Alert Recipient Email (optional)" "${existing_supervise_mailto}")
   fi
 
   cat > "${COMPOSE_DIR}/.env" << ENVEOF
@@ -229,6 +245,7 @@ SMTP_PORT=${smtp_port}
 SMTP_USER=${smtp_user}
 SMTP_PASS=${smtp_pass}
 SMTP_FROM=${smtp_from}
+SUPERVISE_MAILTO=${supervise_mailto}
 ENVEOF
   chmod 600 "${COMPOSE_DIR}/.env"
 
@@ -334,6 +351,11 @@ do_status() {
   if [[ -d "${APP_DIR}/.git" ]]; then
     cd "$APP_DIR"
     echo "Commit: $(git rev-parse --short HEAD)"
+    if [[ -f "$SUPERVISE_PID_FILE" ]] && kill -0 "$(cat "$SUPERVISE_PID_FILE")" 2>/dev/null; then
+      green "Supervision: RUNNING (PID $(cat "$SUPERVISE_PID_FILE"))"
+    else
+      echo "Supervision: STOPPED"
+    fi
     docker compose ps
   else
     warn "Not installed at ${APP_DIR}."
@@ -357,6 +379,120 @@ do_test() {
   cyan "Running Sailingio E2E & GUI Test Bench against https://${site_addr}..."
   cd "$test_dir"
   SITE_ADDRESS="$site_addr" npm test
+}
+
+send_supervise_mail() {
+  local to_addr="$1"
+  local subject="$2"
+  local body="$3"
+
+  docker compose -f "${COMPOSE_DIR}/docker-compose.yml" exec -T \
+    -e ALERT_TO="$to_addr" \
+    -e ALERT_SUBJ="$subject" \
+    -e ALERT_BODY="$body" \
+    api node -e '
+      const nodemailer = require("nodemailer");
+      const port = Number(process.env.SMTP_PORT || 587);
+      const transporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST,
+        port,
+        secure: port === 465,
+        auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
+      });
+      transporter.sendMail({
+        from: process.env.SMTP_FROM || process.env.SMTP_USER || "noreply@sailingio.local",
+        to: process.env.ALERT_TO,
+        subject: process.env.ALERT_SUBJ,
+        text: process.env.ALERT_BODY,
+      }).then(() => process.exit(0)).catch((err) => { console.error(err); process.exit(1); });
+    ' >> "$SUPERVISE_LOG_FILE" 2>&1 || true
+}
+
+run_supervise_loop() {
+  local mailto="$1"
+  local max_consecutive="$2"
+  local interval_min="$3"
+  local fail_count=0
+  local alert_sent=0
+
+  mkdir -p "$BACKUP_DIR"
+  echo "[$(date -Is)] Supervision started (mailto=${mailto}, consecutive=${max_consecutive}, interval=${interval_min}m)" >> "$SUPERVISE_LOG_FILE"
+
+  send_supervise_mail "$mailto" \
+    "[Sailingio] Supervision Started" \
+    "Supervision of mysailingio on $(hostname) has started.\nInterval: ${interval_min} minutes\nFailure threshold: ${max_consecutive} consecutive failed runs."
+
+  while true; do
+    sleep "$((interval_min * 60))"
+    echo "[$(date -Is)] Running scheduled mysailingio --test..." >> "$SUPERVISE_LOG_FILE"
+
+    if "$0" --test >> "$SUPERVISE_LOG_FILE" 2>&1; then
+      echo "[$(date -Is)] Test suite PASSED." >> "$SUPERVISE_LOG_FILE"
+      fail_count=0
+      alert_sent=0
+    else
+      fail_count=$((fail_count + 1))
+      echo "[$(date -Is)] Test suite FAILED (consecutive failures: ${fail_count}/${max_consecutive})." >> "$SUPERVISE_LOG_FILE"
+
+      if [[ "$fail_count" -ge "$max_consecutive" && "$alert_sent" -eq 0 ]]; then
+        send_supervise_mail "$mailto" \
+          "[Sailingio] SERVICE FAILED (${fail_count} consecutive test failures)" \
+          "Sailingio automated supervision on $(hostname) detected ${fail_count} consecutive failed test runs.\nCheck ${SUPERVISE_LOG_FILE} for details."
+        alert_sent=1
+      fi
+    fi
+  done
+}
+
+do_supervise() {
+  mkdir -p "$BACKUP_DIR"
+  case "$SUPERVISE_ACTION" in
+    start)
+      if [[ -z "$SUPERVISE_MAILTO" && -f "${COMPOSE_DIR}/.env" ]]; then
+        SUPERVISE_MAILTO=$(grep -E '^SUPERVISE_MAILTO=' "${COMPOSE_DIR}/.env" | cut -d= -f2- || true)
+      fi
+      if [[ -z "$SUPERVISE_MAILTO" ]]; then
+        red "Error: --mailto <email> is required (or set SUPERVISE_MAILTO in ${COMPOSE_DIR}/.env via --reconfigure)."
+        exit 1
+      fi
+      if ! [[ "$SUPERVISE_CONSECUTIVE" =~ ^[1-9][0-9]*$ ]]; then
+        red "Error: --consecutive must be a positive integer."
+        exit 1
+      fi
+      if ! [[ "$SUPERVISE_INTERVAL" =~ ^[1-9][0-9]*$ ]]; then
+        red "Error: --interval must be a positive integer (minutes)."
+        exit 1
+      fi
+      if [[ -f "$SUPERVISE_PID_FILE" ]] && kill -0 "$(cat "$SUPERVISE_PID_FILE")" 2>/dev/null; then
+        warn "Supervision is already running (PID $(cat "$SUPERVISE_PID_FILE"))."
+        exit 1
+      fi
+
+      nohup "$0" --supervise-worker "$SUPERVISE_MAILTO" "$SUPERVISE_CONSECUTIVE" "$SUPERVISE_INTERVAL" >/dev/null 2>&1 &
+      echo $! > "$SUPERVISE_PID_FILE"
+      green "Supervision started (PID $!). Alerts -> ${SUPERVISE_MAILTO} every ${SUPERVISE_INTERVAL}m (threshold: ${SUPERVISE_CONSECUTIVE})."
+      ;;
+    stop)
+      if [[ -f "$SUPERVISE_PID_FILE" ]]; then
+        local pid
+        pid=$(cat "$SUPERVISE_PID_FILE")
+        if kill -0 "$pid" 2>/dev/null; then
+          kill "$pid"
+          rm -f "$SUPERVISE_PID_FILE"
+          green "Supervision stopped (PID ${pid})."
+        else
+          rm -f "$SUPERVISE_PID_FILE"
+          warn "Removed stale PID file; supervision was not running."
+        fi
+      else
+        warn "Supervision is not currently running."
+      fi
+      ;;
+    *)
+      red "Usage: mysailingio --supervise <start|stop> [--mailto <email>] [--consecutive <N>] [--interval <minutes>]"
+      exit 1
+      ;;
+  esac
 }
 
 do_start() {
@@ -589,6 +725,10 @@ do_reset() {
 do_uninstall() {
   local c; c=$(prompt_val "Type YES to uninstall ${APP_DIR}" "no")
   [[ "$c" == "YES" ]] || exit 0
+  if [[ -f "$SUPERVISE_PID_FILE" ]]; then
+    SUPERVISE_ACTION="stop"
+    do_supervise || true
+  fi
   do_backup
   [[ -f "${APP_DIR}/docker-compose.yml" ]] && (cd "$COMPOSE_DIR" && docker compose down -v)
   rm -f /usr/local/bin/mysailingio
@@ -596,8 +736,21 @@ do_uninstall() {
   green "Uninstalled (backups kept in ${BACKUP_DIR})."
 }
 
+if [[ "${1:-}" == "--supervise-worker" ]]; then
+  run_supervise_loop "$2" "$3" "$4"
+  exit 0
+fi
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --supervise|--supervision)
+      ACTION="supervise"
+      SUPERVISE_ACTION="${2:?Missing start|stop for $1}"
+      shift 2
+      ;;
+    --mailto)      SUPERVISE_MAILTO="${2:?Missing email for --mailto}"; shift 2 ;;
+    --consecutive) SUPERVISE_CONSECUTIVE="${2:?Missing count for --consecutive}"; shift 2 ;;
+    --interval)    SUPERVISE_INTERVAL="${2:?Missing minutes for --interval}"; shift 2 ;;
     --install)   ACTION="install"; shift ;;
     --update)    ACTION="update"; shift ;;
     --backup)    ACTION="backup"; shift ;;
@@ -624,6 +777,7 @@ done
 
 case "$ACTION" in
   test)         do_test ;;
+  supervise)    do_supervise ;;
   start)        do_start ;;
   stop)         do_stop ;;
   restart)      do_restart ;;
