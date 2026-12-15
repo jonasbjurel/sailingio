@@ -24,6 +24,10 @@ query(`
     UNIQUE (group_id, race_num, boat_id)
   );
   ALTER TABLE sailing_groups ADD COLUMN IF NOT EXISTS reminder_sent_at TIMESTAMPTZ;
+  ALTER TABLE sailing_groups ADD COLUMN IF NOT EXISTS sail_mode TEXT DEFAULT 'auto';
+  ALTER TABLE sailing_groups ADD COLUMN IF NOT EXISTS bot_count INT DEFAULT 0;
+  ALTER TABLE sailing_groups ADD COLUMN IF NOT EXISTS is_continuous BOOLEAN DEFAULT false;
+  ALTER TABLE sailing_groups ADD COLUMN IF NOT EXISTS heat_num INT DEFAULT 1;
   CREATE TABLE IF NOT EXISTS pending_email_referrals (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), group_id UUID NOT NULL REFERENCES sailing_groups(id) ON DELETE CASCADE, invited_email TEXT NOT NULL, invited_by UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE (group_id, invited_email));
 `).catch((err: any) => console.error('schema init error:', err));
 
@@ -91,9 +95,11 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
   const {
     name, description, visibility, groupType, mode, audioMode,
     locationName, locationLat, locationLon, startTime, durationMins,
-    sharedTelemetry, simWeather, oneDesign, matchRaceCfg, waypoints,
-    recurrenceInterval, recurrenceCount
+    sharedTelemetry, simWeather, oneDesign, matchRaceCfg, sailMode, botCount, waypoints,
+    recurrenceInterval, recurrenceCount, isContinuous
   } = req.body;
+  const safeSailMode = ['auto', 'heading', 'manual'].includes(sailMode) ? sailMode : 'auto';
+  const safeBotCount = (groupType || 'casual') === 'casual' ? Math.max(0, Math.min(5, Math.floor(Number(botCount) || 0))) : 0;
 
   if (!name || name.trim().length < 3) {
     res.status(400).json({ error: 'Event name must be at least 3 characters.' });
@@ -132,8 +138,10 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
 
   const allowedIntervals = ['30m', '60m', 'day', 'week', 'month'];
   const isFleetRace = groupType !== 'match_race';
-  const recInt = (isFleetRace && allowedIntervals.includes(recurrenceInterval)) ? recurrenceInterval : 'none';
-  const totalRuns = recInt === 'none' ? 1 : Math.min(50, Math.max(2, Number(recurrenceCount || 2)));
+  const hasValidRecInt = isFleetRace && allowedIntervals.includes(recurrenceInterval);
+  const continuous = Boolean(hasValidRecInt && (isContinuous === true || Number(recurrenceCount) === 0));
+  const recInt = (!continuous && hasValidRecInt) ? recurrenceInterval : 'none';
+  const totalRuns = (continuous || recInt === 'none') ? 1 : Math.min(99, Math.max(2, Number(recurrenceCount || 2)));
   const baseDate = startTime ? new Date(startTime) : new Date();
 
   const createdGroups: any[] = [];
@@ -149,15 +157,15 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
     const runName = totalRuns > 1 ? `${name.trim()} #${i + 1}` : name.trim();
     const rows = await query(
       `INSERT INTO sailing_groups (
-         name, description, owner_id, visibility, group_type, mode, audio_mode,
+         name, description, owner_id, visibility, group_type, mode, audio_mode, sail_mode, bot_count, is_continuous, heat_num,
          location_name, location_lat, location_lon, start_time, duration_mins,
          shared_telemetry, sim_weather, one_design, match_race_cfg, waypoints
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18::jsonb, $19::jsonb, $20::jsonb, $21::jsonb)
        RETURNING *`,
       [
         runName, safeDesc, req.user!.userId,
-        visibility || 'listed', groupType || 'casual', safeMode, safeAudio,
+        visibility || 'listed', groupType || 'casual', safeMode, safeAudio, safeSailMode, safeBotCount, continuous, 1,
         safeMode === 'real' ? (locationName || '') : 'Simulated Arena',
         safeMode === 'real' ? (locationLat ?? null) : null,
         safeMode === 'real' ? (locationLon ?? null) : null,
@@ -267,8 +275,10 @@ router.patch('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
   const {
     name, description, visibility, groupType, mode, audioMode,
     locationName, locationLat, locationLon, startTime, durationMins,
-    sharedTelemetry, simWeather, oneDesign, matchRaceCfg, waypoints
+    sharedTelemetry, simWeather, oneDesign, sailMode, botCount, matchRaceCfg, waypoints
   } = req.body;
+  const safeSailMode = ['auto', 'heading', 'manual'].includes(sailMode) ? sailMode : null;
+  const safeBotCount = botCount !== undefined ? Math.max(0, Math.min(5, Math.floor(Number(botCount) || 0))) : null;
 
   const safeDesc = description !== undefined ? String(description).slice(0, 360) : null;
   const telemetryFlags = sharedTelemetry ? Object.assign({}, sharedTelemetry, { pos: true, cog: true }) : null;
@@ -281,21 +291,23 @@ router.patch('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
        group_type = COALESCE($4, group_type),
        mode = COALESCE($5, mode),
        audio_mode = COALESCE($6, audio_mode),
-       location_name = COALESCE($7, location_name),
-       location_lat = COALESCE($8, location_lat),
-       location_lon = COALESCE($9, location_lon),
-       start_time = COALESCE($10, start_time),
+       sail_mode = COALESCE($7, sail_mode),
+       bot_count = CASE WHEN COALESCE($4, group_type) = 'casual' THEN COALESCE($19, bot_count) ELSE 0 END,
+       location_name = COALESCE($8, location_name),
+       location_lat = COALESCE($9, location_lat),
+       location_lon = COALESCE($10, location_lon),
+       start_time = COALESCE($11, start_time),
        reminder_sent_at = CASE
-         WHEN $10 IS NOT NULL AND $10::timestamptz IS DISTINCT FROM start_time AND $10::timestamptz > NOW() THEN NULL
+         WHEN $11 IS NOT NULL AND $11::timestamptz IS DISTINCT FROM start_time AND $11::timestamptz > NOW() THEN NULL
          ELSE reminder_sent_at
        END,
-       duration_mins = COALESCE($11, duration_mins),
-       shared_telemetry = COALESCE($12::jsonb, shared_telemetry),
-       sim_weather = COALESCE($13::jsonb, sim_weather),
-       one_design = COALESCE($14::jsonb, one_design),
-       match_race_cfg = COALESCE($15::jsonb, match_race_cfg),
-       waypoints = COALESCE($16::jsonb, waypoints)
-     WHERE id = $17 RETURNING *`,
+       duration_mins = COALESCE($12, duration_mins),
+       shared_telemetry = COALESCE($13::jsonb, shared_telemetry),
+       sim_weather = COALESCE($14::jsonb, sim_weather),
+       one_design = COALESCE($15::jsonb, one_design),
+       match_race_cfg = COALESCE($16::jsonb, match_race_cfg),
+       waypoints = COALESCE($17::jsonb, waypoints)
+     WHERE id = $18 RETURNING *`,
     [
       name ? name.trim() : null,
       safeDesc,
@@ -303,6 +315,7 @@ router.patch('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
       groupType || null,
       mode || null,
       audioMode || null,
+      safeSailMode,
       locationName !== undefined ? locationName : null,
       locationLat !== undefined ? locationLat : null,
       locationLon !== undefined ? locationLon : null,
@@ -314,6 +327,7 @@ router.patch('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
       matchRaceCfg ? JSON.stringify(matchRaceCfg) : null,
       Array.isArray(waypoints) ? JSON.stringify(waypoints) : null,
       groupId,
+      safeBotCount,
     ]
   );
 
@@ -325,6 +339,7 @@ router.patch('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     if (prev.group_type !== updated.group_type) changes.push(`Format: ${prev.group_type} → ${updated.group_type}`);
     if (prev.mode !== updated.mode) changes.push(`Environment: ${prev.mode} → ${updated.mode}`);
     if (prev.visibility !== updated.visibility) changes.push(`Visibility: ${prev.visibility} → ${updated.visibility}`);
+    if ((prev.sail_mode || 'auto') !== (updated.sail_mode || 'auto')) changes.push(`Sail Mode: ${prev.sail_mode || 'auto'} -> ${updated.sail_mode || 'auto'}`);
     if (prev.audio_mode !== updated.audio_mode) changes.push(`Voice Mode: ${prev.audio_mode} → ${updated.audio_mode}`);
     if ((prev.location_name || '') !== (updated.location_name || '')) changes.push(`Venue: ${prev.location_name || 'None'} → ${updated.location_name || 'None'}`);
     const startChanged = new Date(prev.start_time).getTime() !== new Date(updated.start_time).getTime();
@@ -578,7 +593,7 @@ router.post('/:groupId/results', requireAuth, async (req: AuthRequest, res) => {
     if (!entries.length) return res.status(400).json({ error: 'No boat results provided' });
 
     for (const e of entries) {
-      if (!e.boatId) continue;
+      if (!e.boatId || String(e.boatId).startsWith('bot-')) continue;
       await query(`
         INSERT INTO race_results (group_id, race_num, boat_id, boat_name, hull_color, user_id, place, points, finish_time_sec, ocs_count, status)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)

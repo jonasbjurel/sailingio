@@ -1116,7 +1116,7 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
       <div id="fhm-recur-box" style="margin-top:8px;">
         <label class="fh-field-lbl">Recurrence (Fleet Race Series)</label>
         <div class="fh-row">
-          <select id="fhm-recur-interval" class="fh-input" onchange="document.getElementById('fhm-recur-count').style.display=(this.value==='none'?'none':'block')">
+          <select id="fhm-recur-interval" class="fh-input" onchange="FleetHub.onRecurChange()">
             <option value="none">None (Single Event)</option>
             <option value="30m">Every 30 Minutes</option>
             <option value="60m">Every 60 Minutes</option>
@@ -1124,7 +1124,20 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
             <option value="week">Every Week</option>
             <option value="month">Every Month</option>
           </select>
-          <input id="fhm-recur-count" class="fh-input" type="number" min="2" max="50" value="3" style="max-width:110px;display:none;" title="Number of recurring races" placeholder="# Events" />
+          <select id="fhm-recur-preset" class="fh-input" style="max-width:140px;display:none;" onchange="FleetHub.onRecurPresetChange()">
+            <option value="0">Continuous</option>
+            <option value="2">2 Events</option>
+            <option value="3" selected>3 Events</option>
+            <option value="4">4 Events</option>
+            <option value="5">5 Events</option>
+            <option value="6">6 Events</option>
+            <option value="7">7 Events</option>
+            <option value="8">8 Events</option>
+            <option value="9">9 Events</option>
+            <option value="10">10 Events</option>
+            <option value="custom">Custom (2-99)...</option>
+          </select>
+          <input id="fhm-recur-count" class="fh-input" type="number" min="2" max="99" value="3" style="max-width:95px;display:none;" title="Number of events (2-99)" placeholder="2-99" />
         </div>
       </div>
 
@@ -1178,6 +1191,12 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
           <option value="instructor_broadcast">Instructor / Race Officer Broadcast</option>
           <option value="off">Disabled (No Voice)</option>
         </select>
+      </div>
+      <label class="fh-field-lbl">9. Sail Mode</label>
+      <div class="fh-row"><select id="fhm-sail-mode" class="fh-input"><option value="auto">Auto (All Modes Allowed)</option><option value="heading">Heading (Heading &amp; Manual Allowed)</option><option value="manual">Manual (Manual Only)</option></select></div>
+      <div id="fhm-bots-box">
+        <label class="fh-field-lbl">10. Sailing Bots (Fleet Race Only, Always Auto Mode)</label>
+        <div class="fh-row"><select id="fhm-bot-count" class="fh-input"><option value="0" selected>0 Bots (Human Skippers Only)</option><option value="1">1 Bot</option><option value="2">2 Bots</option><option value="3">3 Bots</option><option value="4">4 Bots</option><option value="5">5 Bots</option></select></div>
       </div>
 
       <div id="fhm-err" class="fh-err"></div>
@@ -1266,6 +1285,7 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
       <div class="fh-box-panel" style="margin-top:10px;">
         <div style="font-size:11px;font-weight:700;color:var(--cyan);text-transform:uppercase;">Shared Telemetry Data</div>
         <div id="fh-consent-telem" style="font-size:12px;color:#E2E8F0;margin-top:4px;line-height:1.5;"></div>
+        <div style="font-size:11px;font-weight:700;color:var(--cyan);text-transform:uppercase;margin-top:10px;">Allowed Sailing Modes</div><div id="fh-consent-sail-mode" style="font-size:12px;color:#E2E8F0;margin-top:4px;"></div>
         <div style="font-size:11px;font-weight:700;color:var(--cyan);text-transform:uppercase;margin-top:10px;">VHF Voice Service</div>
         <div id="fh-consent-voice" style="font-size:12px;color:#E2E8F0;margin-top:4px;"></div>
       </div>
@@ -3477,7 +3497,27 @@ showToast('WP ' + (activeWpIdx + 1) + ' updated on chart');
 };
 }
 
+window.EVENT_SAIL_MODE = 'auto';
+function getMaxAllowedSailMode(){
+  return window.EVENT_SAIL_MODE === 'manual' ? 0 : (window.EVENT_SAIL_MODE === 'heading' ? 1 : 2);
+}
+function applySailModeRestriction(sm){
+  window.EVENT_SAIL_MODE = ['auto','heading','manual'].includes(sm) ? sm : 'auto';
+  const maxA = getMaxAllowedSailMode();
+  ['btnManual','btnHeading','btnAuto'].forEach((id,i)=>{
+    const el=document.getElementById(id);
+    if(el){ const ok=i<=maxA; el.disabled=!ok; el.style.opacity=ok?'1':'0.35'; el.style.pointerEvents=ok?'auto':'none'; }
+  });
+  const ws=document.getElementById('wpModeSelect');
+  if(ws) Array.from(ws.options).forEach(o=>{ o.disabled=Number(o.value)>maxA; });
+  if(window.DEMO_SIM && Number(window.DEMO_SIM.mode)>maxA) setMode(maxA);
+}
 function setMode(m) {
+  const maxA = getMaxAllowedSailMode();
+  if (m > maxA) {
+    if (typeof showToast === 'function') showToast('Event restricts sailing mode to ' + window.EVENT_SAIL_MODE.toUpperCase());
+    m = maxA;
+  }
   window.DEMO_SIM.mode = m;
   if (m === 1) window.DEMO_SIM.targetHdg = window.DEMO_SIM.hdg;
   Array.of('btnManual', 'btnHeading', 'btnAuto').forEach((id, idx) => {
@@ -4659,7 +4699,7 @@ const FleetHub = (() => {
       });
     }
 
-    getPeerBoats().forEach(p => {
+    getPeerBoats().filter(p => !p.isBot).forEach(p => {
       entries.push({
         boatId: p.boatId || ('peer-' + p.userId),
         boatName: p.boatName || 'Peer Boat',
@@ -4850,7 +4890,7 @@ const FleetHub = (() => {
       });
     }
 
-    getPeerBoats().forEach(p => {
+    getPeerBoats().filter(p => !p.isBot).forEach(p => {
       rows.push({
         isSelf: false,
         boatName: p.boatName || 'Peer Boat',
@@ -4947,7 +4987,7 @@ const FleetHub = (() => {
     const mainLbl = document.getElementById('rcMainLabel');
     const mainVal = document.getElementById('rcMainVal');
 
-    if (nameEl) nameEl.textContent = g.name || 'Fleet Race';
+    if (nameEl) nameEl.textContent = (g.name || 'Fleet Race') + (g.is_continuous ? (' · Race #' + (g.heat_num || 1)) : '');
 
     const nowMs = Date.now();
     const mrClockInfo = (g.group_type === 'match_race') ? getActiveMatchInfo(g) : null;
@@ -5092,6 +5132,13 @@ const FleetHub = (() => {
           if (typeof speakCallout === 'function') speakCallout('Start');
         }
       }
+    } else if (g.is_continuous) {
+      if (lobbyEl) lobbyEl.classList.remove('show', 'final-min');
+      window.REGATTA_STATE.active = false;
+      window.REGATTA_STATE.spawnedForGroup = '';
+      window.REGATTA_STATE.legIndex = 0;
+      window.REGATTA_STATE.finished = false;
+      if (pillEl) pillEl.textContent = 'ROLLING TO NEXT RACE (-05:00)...';
     } else {
       if (lobbyEl) lobbyEl.classList.remove('show', 'final-min');
       window.REGATTA_STATE.active = false;
@@ -5975,14 +6022,18 @@ const FleetHub = (() => {
     document.getElementById('fhm-mode').value = existing ? (existing.mode || 'real') : 'real';
     document.getElementById('fhm-visibility').value = existing ? (existing.visibility || 'listed') : 'listed';
     document.getElementById('fhm-audio').value = existing ? (existing.audio_mode || 'ptt_only') : 'ptt_only';
+    const smEl = document.getElementById('fhm-sail-mode'); if (smEl) smEl.value = existing ? (existing.sail_mode || 'auto') : 'auto';
+    const bcEl = document.getElementById('fhm-bot-count'); if (bcEl) bcEl.value = String(existing ? (existing.bot_count || 0) : 0);
 
     const dt = toLocalDateAndTime(existing ? existing.start_time : null);
     document.getElementById('fhm-date').value = dt.date;
     document.getElementById('fhm-time').value = dt.time;
     document.getElementById('fhm-duration').value = existing ? (existing.duration_mins || 60) : 60;
     const recIntEl = document.getElementById('fhm-recur-interval');
+    const recPreEl = document.getElementById('fhm-recur-preset');
     const recCntEl = document.getElementById('fhm-recur-count');
     if (recIntEl) recIntEl.value = 'none';
+    if (recPreEl) { recPreEl.value = '3'; recPreEl.style.display = 'none'; }
     if (recCntEl) { recCntEl.value = '3'; recCntEl.style.display = 'none'; }
     syncRecurrenceVisibility();
 
@@ -6318,6 +6369,32 @@ const FleetHub = (() => {
     document.getElementById('fh-create-modal').classList.remove('open');
   }
 
+  function onRecurChange() {
+    const intVal = document.getElementById('fhm-recur-interval')?.value || 'none';
+    const preEl = document.getElementById('fhm-recur-preset');
+    const cntEl = document.getElementById('fhm-recur-count');
+    if (!preEl || !cntEl) return;
+    if (intVal === 'none') {
+      preEl.style.display = 'none';
+      cntEl.style.display = 'none';
+    } else {
+      preEl.style.display = 'block';
+      cntEl.style.display = (preEl.value === 'custom') ? 'block' : 'none';
+    }
+  }
+
+  function onRecurPresetChange() {
+    const preEl = document.getElementById('fhm-recur-preset');
+    const cntEl = document.getElementById('fhm-recur-count');
+    if (!preEl || !cntEl) return;
+    if (preEl.value === 'custom') {
+      cntEl.style.display = 'block';
+    } else {
+      if (preEl.value !== '0') cntEl.value = preEl.value;
+      cntEl.style.display = 'none';
+    }
+  }
+
   function syncRecurrenceVisibility() {
     const box = document.getElementById('fhm-recur-box');
     if (!box) return;
@@ -6329,6 +6406,8 @@ const FleetHub = (() => {
     syncRecurrenceVisibility();
     const t = document.getElementById('fhm-group-type').value;
     document.getElementById('fhm-mr-box').style.display = (t === 'match_race') ? 'block' : 'none';
+    const botsBox = document.getElementById('fhm-bots-box');
+    if (botsBox) botsBox.style.display = (t === 'casual') ? 'block' : 'none';
   }
 
   function onModalModeChange() {
@@ -6430,6 +6509,8 @@ const FleetHub = (() => {
       const mode = document.getElementById('fhm-mode').value;
       const visibility = document.getElementById('fhm-visibility').value;
       const audioMode = document.getElementById('fhm-audio').value;
+      const sailMode = document.getElementById('fhm-sail-mode')?.value || 'auto';
+      const botCount = groupType === 'casual' ? Number(document.getElementById('fhm-bot-count')?.value || 0) : 0;
 
       let locationName = '';
       if (mode === 'real') {
@@ -6447,7 +6528,10 @@ const FleetHub = (() => {
       const startTime = datePart ? new Date(datePart + 'T' + timePart).toISOString() : new Date().toISOString();
       const durationMins = Math.max(5, Number(document.getElementById('fhm-duration').value || 60));
       const recurrenceInterval = document.getElementById('fhm-recur-interval')?.value || 'none';
-      const recurrenceCount = Math.min(50, Math.max(2, Number(document.getElementById('fhm-recur-count')?.value || 2)));
+      const recPre = document.getElementById('fhm-recur-preset')?.value || '3';
+      const isContinuous = (groupType === 'casual' && recurrenceInterval !== 'none' && recPre === '0');
+      const rawCnt = recPre === 'custom' ? document.getElementById('fhm-recur-count')?.value : recPre;
+      const recurrenceCount = isContinuous ? 0 : Math.min(99, Math.max(2, Number(rawCnt || 2)));
 
       const windAlign = document.getElementById('fhm-wind-align').value;
       const baseTwd = Number(document.getElementById('fhm-twd').value || 315);
@@ -6495,11 +6579,11 @@ const FleetHub = (() => {
 
       const wps = (typeof getWaypoints === 'function') ? getWaypoints() : [];
       const bodyPayload = {
-        name, description, groupType, mode, visibility, audioMode,
+        name, description, groupType, mode, visibility, audioMode, sailMode, botCount,
         locationName,
         locationLat: mode === 'real' ? modalPlaceGeo.lat : null,
         locationLon: mode === 'real' ? modalPlaceGeo.lon : null,
-        startTime, durationMins, recurrenceInterval, recurrenceCount, sharedTelemetry,
+        startTime, durationMins, recurrenceInterval, recurrenceCount, isContinuous, sharedTelemetry,
         simWeather: {
           wind_align: windAlign, base_twd: baseTwd, base_tws: baseTws, max_gust_tws: maxGustTws,
           drift_speed: driftSpeed, drift_heading: driftHeading
@@ -6509,7 +6593,7 @@ const FleetHub = (() => {
 
       if (!cfg.hubUrl || !cfg.token) {
         const fakeEvent = Object.assign({ id: editingGroupId || ('demo-' + Date.now()), my_role: 'owner' }, {
-          name, description, group_type: groupType, mode, audio_mode: audioMode,
+          name, description, group_type: groupType, mode, audio_mode: audioMode, sail_mode: sailMode, bot_count: botCount,
           location_name: locationName, location_lat: bodyPayload.locationLat, location_lon: bodyPayload.locationLon,
           start_time: startTime, duration_mins: durationMins,
           sim_weather: bodyPayload.simWeather, one_design: oneDesign, match_race_cfg: matchRaceCfg
@@ -6661,6 +6745,7 @@ const FleetHub = (() => {
     }
     updateRaceClock();
     if (!groupId) {
+      if (typeof applySailModeRestriction === 'function') applySailModeRestriction('auto');
       stopSync();
       disconnectVoice();
       return;
@@ -6696,6 +6781,8 @@ const FleetHub = (() => {
     const voiceEl = document.getElementById('fh-consent-voice');
     if (titleEl) titleEl.textContent = g.name + ' [' + g.group_type + ']';
     if (telemEl) telemEl.textContent = formatSharedTelemetryList(g.shared_telemetry);
+    const smcEl = document.getElementById('fh-consent-sail-mode');
+    if (smcEl) smcEl.textContent = g.sail_mode === 'manual' ? 'Manual only' : (g.sail_mode === 'heading' ? 'Heading & Manual' : 'Auto, Heading & Manual (All)');
     if (voiceEl) voiceEl.textContent = formatVoiceModeLabel(g.audio_mode);
     document.getElementById('fh-consent-modal').classList.add('open');
   }
@@ -6731,6 +6818,9 @@ const FleetHub = (() => {
     if (!el) return;
 
     const g = activeGroupsCache.find(x => x.id === cfg.activeGroupId);
+    if (g && typeof applySailModeRestriction === 'function' && window.EVENT_SAIL_MODE !== (g.sail_mode || 'auto')) {
+      applySailModeRestriction(g.sail_mode || 'auto');
+    }
     if (!g) {
       el.textContent = 'Select an approved event to stream telemetry & voice.';
       if (descEl) descEl.textContent = '';
@@ -6747,7 +6837,7 @@ const FleetHub = (() => {
     const where = g.mode === 'sim'
       ? ('Simulated' + (g.one_design && g.one_design.enabled ? ' [ONE-TYPE]' : ''))
       : ('Venue: ' + (g.location_name || 'TBD'));
-    el.textContent = where + ' | Local Start: ' + localStart + ' (' + dur + ') | Voice: ' + g.audio_mode;
+    el.textContent = where + ' | Local Start: ' + localStart + ' (' + dur + ') | Sail: ' + (g.sail_mode || 'auto').toUpperCase() + (Number(g.bot_count) > 0 ? ' | Bots: ' + g.bot_count : '') + ' | Voice: ' + g.audio_mode;
     if (descEl) descEl.textContent = g.description || '';
 
     if (g.group_type === 'match_race' && brCard && brBody) {
@@ -6792,7 +6882,8 @@ const FleetHub = (() => {
 
   function applyGroupConfig(grp) {
     syncSimBarVisibility();
-    if (!grp) return;
+    if (!grp) { if (typeof applySailModeRestriction === 'function') applySailModeRestriction('auto'); return; }
+    if (typeof applySailModeRestriction === 'function') applySailModeRestriction(grp.sail_mode || 'auto');
     const idx = activeGroupsCache.findIndex(x => x.id === grp.id);
     if (idx >= 0) activeGroupsCache[idx] = Object.assign({}, activeGroupsCache[idx], grp);
     renderActiveGroupMeta();
@@ -6899,6 +6990,7 @@ const FleetHub = (() => {
           delete peers[msg.userId];
           renderRoster();
         } else if (msg.type === 'EVENT_ENDED') {
+          if (typeof applySailModeRestriction === 'function') applySailModeRestriction('auto');
           stopSync();
           disconnectVoice();
           peers = {};
@@ -6921,7 +7013,7 @@ const FleetHub = (() => {
     if (!ws || ws.readyState !== WebSocket.OPEN || !cfg.activeGroupId) return;
     if (window.isMatchRaceSpectator && window.isMatchRaceSpectator()) return;
     const curGrp = activeGroupsCache.find(x => x.id === cfg.activeGroupId);
-    if (curGrp && curGrp.start_time) {
+    if (curGrp && curGrp.start_time && !curGrp.is_continuous) {
       const endMs = new Date(curGrp.start_time).getTime() + Number(curGrp.duration_mins || 60) * 60000;
       if (Date.now() >= endMs) {
         stopSync();
@@ -7040,6 +7132,7 @@ const FleetHub = (() => {
       .map(p => {
         const d = p.data || {};
         return {
+          isBot: Boolean(p.isBot || String(p.userId || '').startsWith('bot-') || String(p.boatId || '').startsWith('bot-')),
           userId: p.userId || null,
           boatId: p.boatId || d.boatId || null,
           alias: p.alias || 'Skipper',
@@ -7377,7 +7470,7 @@ const FleetHub = (() => {
   return {
     saveHubUrl, setAuthTab, lookupHometown, register, activate, login, logout, deleteAccount, saveProfile, openForgotModal, closeForgotModal, submitForgotPassword, closeResetModal, submitResetPassword, openChangePassModal, closeChangePassModal, submitChangePassword,
     selectBoat, saveCurrentBoat, deleteCurrentBoat, addBoat, refreshAll,
-    onManageEventChange, openViewEventModal, openCreateModal, closeCreateModal, openParticipantsModal, closeParticipantsModal, deleteEditingEvent, onModalTypeChange, onModalModeChange, lookupModalPlace, submitCreateModal,
+    onRecurChange, onRecurPresetChange, onManageEventChange, openViewEventModal, openCreateModal, closeCreateModal, openParticipantsModal, closeParticipantsModal, deleteEditingEvent, onModalTypeChange, onModalModeChange, lookupModalPlace, submitCreateModal,
     requestJoin, sendInvite, respondInvite, cancelInvite, selectActiveGroup, acceptEventConsent, declineEventConsent,
     openSoundCheck, closeSoundCheck, testSpeakerChime, onSoundCheckMicChange, onSoundCheckGainChange, recordAndPlayEcho, toggleSync, toggleVoice, setMic, onPttDown, onPttUp, getPeerBoats, getActiveBoatColor, onBoatColorInput, getCourseGeometry, computePrestartAutoHeading, computeRegattaRaceAutoHeading, evaluateRrsGiveWayAllModes, evaluateRegattaProgress, loadFleetSeriesScoreboard, recordCurrentHeatResult, generateMatchRaceCup, activateMatchRaceHeat, advanceMatchRaceWinner, toggleRaceAudio, updateRaceClock
   };

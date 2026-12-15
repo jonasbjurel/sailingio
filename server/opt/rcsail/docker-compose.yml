@@ -20,6 +20,8 @@ services:
   api:
     build: ./server
     restart: unless-stopped
+    volumes:
+      - ./public:/app/public:ro
     env_file:
       - .env
     depends_on:

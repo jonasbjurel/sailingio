@@ -2,6 +2,7 @@ import http from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { verifyToken } from './middleware/auth.js';
 import { query } from './db.js';
+import { BotState, createBotFleet, stepBotFleet, formatBotTelemetry } from './botSailor.js';
 
 interface ClientMeta {
   ws: WebSocket;
@@ -13,6 +14,7 @@ interface ClientMeta {
   boatName: string;
   hullColor: string;
   lastTelemetryAt: number;
+  lastPos?: { lat: number; lon: number; hdg: number };
 }
 
 interface TelemetryPerms {
@@ -33,6 +35,12 @@ interface TelemetryPerms {
 interface GroupConfigCache {
   id: string;
   mode: 'real' | 'sim';
+  sail_mode: 'auto' | 'heading' | 'manual';
+  group_type: string;
+  bot_count: number;
+  is_continuous: boolean;
+  heat_num: number;
+  one_design: any;
   start_time: string;
   duration_mins: number;
   shared_telemetry: TelemetryPerms;
@@ -54,6 +62,7 @@ interface GroupConfigCache {
 
 const clients = new Map<WebSocket, ClientMeta>();
 const groupConfigs = new Map<string, GroupConfigCache>();
+const groupBots = new Map<string, BotState[]>();
 
 function bearingDeg(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const toRad = Math.PI / 180;
@@ -71,13 +80,19 @@ async function getGroupConfig(groupId: string, forceRefresh = false): Promise<Gr
     return cached;
   }
   const rows = await query(
-    'SELECT id, mode, start_time, duration_mins, shared_telemetry, waypoints, sim_weather FROM sailing_groups WHERE id = $1',
+    'SELECT id, mode, sail_mode, group_type, bot_count, is_continuous, heat_num, one_design, start_time, duration_mins, shared_telemetry, waypoints, sim_weather FROM sailing_groups WHERE id = $1',
     [groupId]
   );
   if (rows.length === 0) return null;
   const cfg: GroupConfigCache = {
     id: rows[0].id,
     mode: rows[0].mode,
+    sail_mode: (['auto', 'heading', 'manual'].includes(rows[0].sail_mode) ? rows[0].sail_mode : 'auto'),
+    group_type: rows[0].group_type || 'casual',
+    bot_count: rows[0].group_type === 'casual' ? Math.max(0, Math.min(5, Number(rows[0].bot_count) || 0)) : 0,
+    is_continuous: Boolean(rows[0].group_type === 'casual' && rows[0].is_continuous),
+    heat_num: Math.max(1, Number(rows[0].heat_num) || 1),
+    one_design: rows[0].one_design || { enabled: false },
     start_time: rows[0].start_time,
     duration_mins: Number(rows[0].duration_mins || 60),
     shared_telemetry: rows[0].shared_telemetry || {},
@@ -89,9 +104,36 @@ async function getGroupConfig(groupId: string, forceRefresh = false): Promise<Gr
   return cfg;
 }
 
+
+const rolloverLocks = new Set<string>();
+async function rolloverContinuousGroup(groupId: string): Promise<GroupConfigCache | null> {
+  if (rolloverLocks.has(groupId)) return await getGroupConfig(groupId, true);
+  rolloverLocks.add(groupId);
+  try {
+    const nextStart = new Date(Date.now() + 5 * 60000).toISOString();
+    const rows = await query(
+      `UPDATE sailing_groups
+       SET start_time = $1, heat_num = COALESCE(heat_num, 1) + 1, reminder_sent_at = NULL
+       WHERE id = $2 AND is_continuous = true
+         AND (start_time + (duration_mins || ' minutes')::interval) <= NOW()
+       RETURNING *`,
+      [nextStart, groupId]
+    );
+    groupBots.delete(groupId);
+    const fresh = await getGroupConfig(groupId, true);
+    if (rows[0]) {
+      broadcastToGroup(groupId, { type: 'GROUP_CONFIG_SYNC', group: rows[0] });
+    }
+    return fresh;
+  } finally {
+    rolloverLocks.delete(groupId);
+  }
+}
+
 export function forceEndGroupSession(groupId: string, reason = 'Event was deleted by the owner.'): void {
   broadcastToGroup(groupId, { type: 'EVENT_ENDED', groupId, reason });
   groupConfigs.delete(groupId);
+  groupBots.delete(groupId);
   for (const m of clients.values()) {
     if (m.activeGroupId === groupId) {
       m.activeGroupId = null;
@@ -255,10 +297,15 @@ export function attachFleetWebSocketHub(server: http.Server): void {
             if (fullGroup) {
               const endMs = new Date(fullGroup.start_time).getTime() + Number(fullGroup.duration_mins || 60) * 60000;
               if (Date.now() >= endMs) {
-                meta.activeGroupId = null;
-                meta.role = null;
-                ws.send(JSON.stringify({ type: 'EVENT_ENDED', groupId: msg.groupId, reason: 'This event has already ended.' }));
-                return;
+                if (fullGroup.is_continuous && fullGroup.group_type === 'casual') {
+                  await rolloverContinuousGroup(msg.groupId);
+                  fullGroup = (await query('SELECT * FROM sailing_groups WHERE id = $1', [msg.groupId]))[0];
+                } else {
+                  meta.activeGroupId = null;
+                  meta.role = null;
+                  ws.send(JSON.stringify({ type: 'EVENT_ENDED', groupId: msg.groupId, reason: 'This event has already ended.' }));
+                  return;
+                }
               }
             }
             if (
@@ -291,9 +338,13 @@ export function attachFleetWebSocketHub(server: http.Server): void {
             if (!cfg) return;
             const endMs = new Date(cfg.start_time).getTime() + cfg.duration_mins * 60000;
             if (Date.now() >= endMs) {
-              ws.send(JSON.stringify({ type: 'EVENT_ENDED', groupId: meta.activeGroupId, reason: 'Event duration reached.' }));
-              meta.activeGroupId = null;
-              return;
+              if (cfg.is_continuous) {
+                await rolloverContinuousGroup(meta.activeGroupId);
+              } else {
+                ws.send(JSON.stringify({ type: 'EVENT_ENDED', groupId: meta.activeGroupId, reason: 'Event duration reached.' }));
+                meta.activeGroupId = null;
+                return;
+              }
             }
 
             if (typeof msg.data.hullColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(msg.data.hullColor)) {
@@ -304,7 +355,14 @@ export function attachFleetWebSocketHub(server: http.Server): void {
             }
 
             meta.lastTelemetryAt = Date.now();
+            if (typeof msg.data.lat === 'number' && typeof msg.data.lon === 'number') {
+              meta.lastPos = { lat: msg.data.lat, lon: msg.data.lon, hdg: Number(msg.data.hdg) || 0 };
+            }
             const filteredData = sanitizeTelemetry(msg.data, cfg.shared_telemetry);
+            if (msg.data.mode !== undefined) {
+              const maxM = cfg.sail_mode === 'manual' ? 0 : (cfg.sail_mode === 'heading' ? 1 : 2);
+              filteredData.mode = Math.min(maxM, Math.max(0, Number(msg.data.mode) || 0));
+            }
 
             broadcastToGroup(
               meta.activeGroupId,
@@ -376,6 +434,74 @@ export function attachFleetWebSocketHub(server: http.Server): void {
     }
   });
 
+
+  // 4 Hz Server-Side Bot Sailing Loop (Always Auto Mode)
+  setInterval(async () => {
+    const activeGroups = new Set<string>();
+    for (const meta of clients.values()) {
+      if (meta.activeGroupId) activeGroups.add(meta.activeGroupId);
+    }
+    for (const gid of Array.from(groupBots.keys())) {
+      if (!activeGroups.has(gid)) groupBots.delete(gid);
+    }
+    const nowMs = Date.now();
+    const tSec = nowMs / 1000;
+    for (const groupId of activeGroups) {
+      const cfg = await getGroupConfig(groupId);
+      if (!cfg || cfg.group_type !== 'casual' || cfg.bot_count <= 0) {
+        groupBots.delete(groupId);
+        continue;
+      }
+      const startMs = new Date(cfg.start_time).getTime();
+      if (nowMs >= startMs + cfg.duration_mins * 60000) {
+        groupBots.delete(groupId);
+        continue;
+      }
+      let bots = groupBots.get(groupId);
+      if (!bots || bots.length !== cfg.bot_count) {
+        bots = await createBotFleet(groupId, cfg.bot_count);
+        groupBots.set(groupId, bots);
+      }
+      const w = cfg.sim_weather || ({} as any);
+      const period = Math.max(10, Number(w.twd_period_sec || 60));
+      const phase = (2 * Math.PI * tSec) / period;
+      let baseTwd = Number(w.base_twd ?? 315);
+      if (w.wind_align === 'wp1_wp2' && cfg.waypoints.length >= 2) {
+        const [wp1, wp2] = cfg.waypoints;
+        if (wp1 && wp2 && (wp1.lat || wp1.lon) && (wp2.lat || wp2.lon)) {
+          baseTwd = bearingDeg(wp1.lat, wp1.lon, wp2.lat, wp2.lon);
+        }
+      }
+      const twd = (baseTwd + Math.sin(phase) * (w.twd_var_deg || 0) + 360) % 360;
+      const meanTws = Number(w.base_tws ?? 8.0);
+      const maxGust = Number(w.max_gust_tws ?? (meanTws + Number(w.tws_gust_var || 0)));
+      const gustWave = Math.max(0, Math.sin(phase * 1.7 + 1.1) * 0.65 + Math.sin(phase * 3.1) * 0.35);
+      const tws = Math.max(0.5, meanTws + Math.max(0, maxGust - meanTws) * gustWave);
+      const driftSpd = Math.max(0, (w.drift_speed || 0) + Math.sin(phase * 0.5) * (w.drift_var || 0));
+      const driftHdg = ((w.drift_heading || 90) + Math.sin(phase * 0.4) * 5 + 360) % 360;
+
+      const peers: Array<{ id: string; lat: number; lon: number; hdg: number }> = [];
+      for (const m of clients.values()) {
+        if (m.activeGroupId === groupId && m.lastPos) peers.push({ id: m.userId, ...m.lastPos });
+      }
+      for (const b of bots) peers.push({ id: b.id, lat: b.lat, lon: b.lon, hdg: b.hdg });
+
+      const od = cfg.one_design && cfg.one_design.enabled ? cfg.one_design : {};
+      await stepBotFleet(bots, {
+        wps: cfg.waypoints, startTimeMs: startMs, durationMins: cfg.duration_mins,
+        twd, tws, driftSpd, driftHdg, peers, nowMs,
+        polarBins: Array.isArray(od.polar) ? od.polar : undefined,
+        maxRudderDeg: od.maxRudderDeg, heelRate: od.heelRate,
+        weatherHelm: od.weatherHelm, leewayK: od.leewayK
+      });
+      for (const b of bots) {
+        const pkt = formatBotTelemetry(b, groupId);
+        pkt.data = sanitizeTelemetry(pkt.data, cfg.shared_telemetry) as any;
+        broadcastToGroup(groupId, pkt);
+      }
+    }
+  }, 250);
+
   // 10-second stale boat reaper
   const ttlMs = Number(process.env.TELEMETRY_TTL_SECONDS || 10) * 1000;
   setInterval(() => {
@@ -403,11 +529,15 @@ export function attachFleetWebSocketHub(server: http.Server): void {
       if (!cfg) continue;
       const endMs = new Date(cfg.start_time).getTime() + cfg.duration_mins * 60000;
       if (Date.now() >= endMs) {
-        broadcastToGroup(groupId, { type: 'EVENT_ENDED', groupId, reason: 'Event duration has ended.' });
-        for (const m of clients.values()) {
-          if (m.activeGroupId === groupId) {
-            m.activeGroupId = null;
-            m.role = null;
+        if (cfg.is_continuous) {
+          await rolloverContinuousGroup(groupId);
+        } else {
+          broadcastToGroup(groupId, { type: 'EVENT_ENDED', groupId, reason: 'Event duration has ended.' });
+          for (const m of clients.values()) {
+            if (m.activeGroupId === groupId) {
+              m.activeGroupId = null;
+              m.role = null;
+            }
           }
         }
         continue;

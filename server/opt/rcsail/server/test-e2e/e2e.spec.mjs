@@ -129,7 +129,7 @@ async function cleanup() {
       await alpha.page.selectOption('#fhm-group-type', 'casual');
       await alpha.page.selectOption('#fhm-mode', 'sim');
       await alpha.page.selectOption('#fhm-recur-interval', '30m');
-      await alpha.page.fill('#fhm-recur-count', '2');
+      await alpha.page.selectOption('#fhm-recur-preset', '2');
       await alpha.page.click('#fh-create-modal button[onclick*="submitCreateModal"]');
       await alpha.page.waitForTimeout(800);
 
@@ -1056,6 +1056,142 @@ async function cleanup() {
       assert(!(await anonPage.locator('#fh-discover-select').isVisible()), 'Card 2 controls hidden when logged out');
       assert(!(await anonPage.locator('#fh-active-select').isVisible()), 'Card 3 controls hidden when logged out');
       await anonCtx.close();
+    });
+    await test('23. Event Sail Mode Restriction (Manual, Heading, Auto) & Boat Control Enforcement', async () => {
+      const smName = `E2E_SailMode_${RUN_ID}`;
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.click('button:has-text("+ Create Event...")');
+      await alpha.page.waitForSelector('#fh-create-modal.open');
+      await alpha.page.fill('#fhm-name', smName);
+      await alpha.page.selectOption('#fhm-mode', 'sim');
+      await alpha.page.selectOption('#fhm-sail-mode', 'manual');
+      await alpha.page.click('#fh-create-modal button[onclick*="submitCreateModal"]');
+      await alpha.page.waitForTimeout(700);
+      const smId = psql(`SELECT id FROM sailing_groups WHERE name = '${smName}' LIMIT 1;`);
+      assert(smId, 'SailMode event created');
+      psql(`INSERT INTO group_members (group_id, user_id, role, active_boat_id) VALUES ('${smId}', '${bravo.userId}', 'member', '${bravo.boatId}') ON CONFLICT DO NOTHING;`);
+      await bravo.page.reload({ waitUntil: 'networkidle' });
+      await bravo.page.evaluate(() => { if (typeof setMode === 'function') setMode(2); });
+      await bravo.page.click('#tab-fleet');
+      await bravo.page.waitForFunction((id) => !!document.querySelector(`#fh-active-select option[value="${id}"]`), smId);
+      await bravo.page.selectOption('#fh-active-select', smId);
+      await bravo.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
+      const cSm = await bravo.page.locator('#fh-consent-sail-mode').innerText();
+      assert(cSm.includes('Manual only'), `Expected Manual only in consent, got "${cSm}"`);
+      await bravo.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
+      await bravo.page.waitForTimeout(500);
+      const mChk = await bravo.page.evaluate(() => {
+        setMode(2);
+        return {
+          mode: window.DEMO_SIM?.mode,
+          hDis: document.getElementById('btnHeading')?.disabled,
+          aDis: document.getElementById('btnAuto')?.disabled
+        };
+      });
+      assert(mChk.mode === 0 && mChk.hDis && mChk.aDis, `Manual failed: ${JSON.stringify(mChk)}`);
+      await alpha.page.selectOption('#fh-discover-select', smId);
+      await alpha.page.click('#fh-btn-edit-event');
+      await alpha.page.waitForSelector('#fh-create-modal.open');
+      await alpha.page.selectOption('#fhm-sail-mode', 'heading');
+      await alpha.page.click('#fh-create-modal button[onclick*="submitCreateModal"]');
+      await alpha.page.waitForTimeout(700);
+      await bravo.page.waitForFunction(() => window.EVENT_SAIL_MODE === 'heading', null, { timeout: 5000 });
+      const hChk = await bravo.page.evaluate(() => {
+        setMode(1);
+        const m1 = window.DEMO_SIM?.mode;
+        setMode(2);
+        const m2 = window.DEMO_SIM?.mode;
+        return {
+          m1, m2,
+          hDis: document.getElementById('btnHeading')?.disabled,
+          aDis: document.getElementById('btnAuto')?.disabled
+        };
+      });
+      assert(hChk.m1 === 1 && hChk.m2 === 1 && !hChk.hDis && hChk.aDis, `Heading failed: ${JSON.stringify(hChk)}`);
+      await bravo.page.selectOption('#fh-active-select', '');
+      await bravo.page.waitForTimeout(300);
+      assert((await bravo.page.evaluate(() => document.getElementById('btnAuto')?.disabled)) === false, 'Auto restored');
+    });
+    await test('24. Fleet Race Sailing Bots (0-5 Config, Always Auto Mode & Live Telemetry)', async () => {
+      const botEvName = `E2E_Bots_${RUN_ID}`;
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.click('button:has-text("+ Create Event...")');
+      await alpha.page.waitForSelector('#fh-create-modal.open');
+      await alpha.page.selectOption('#fhm-group-type', 'match_race');
+      assert(!(await alpha.page.locator('#fhm-bots-box').isVisible()), 'Bots selector hidden for Match Race');
+      await alpha.page.selectOption('#fhm-group-type', 'casual');
+      assert(await alpha.page.locator('#fhm-bots-box').isVisible(), 'Bots selector visible for Fleet Race');
+      await alpha.page.fill('#fhm-name', botEvName);
+      await alpha.page.selectOption('#fhm-mode', 'sim');
+      await alpha.page.selectOption('#fhm-sail-mode', 'manual');
+      await alpha.page.selectOption('#fhm-bot-count', '2');
+      await alpha.page.click('#fh-create-modal button[onclick*="submitCreateModal"]');
+      await alpha.page.waitForTimeout(700);
+
+      const botEvId = psql(`SELECT id FROM sailing_groups WHERE name = '${botEvName}' LIMIT 1;`);
+      assert(botEvId, 'Bot Fleet Race event created');
+      await alpha.page.reload({ waitUntil: 'networkidle' });
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.waitForFunction((id) => !!document.querySelector(`#fh-active-select option[value="${id}"]`), botEvId);
+      await alpha.page.selectOption('#fh-active-select', botEvId);
+      await alpha.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
+      await alpha.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
+
+      await alpha.page.waitForFunction(
+        () => document.querySelector('#fh-peer-count')?.innerText.includes('3 Boats'),
+        null,
+        { timeout: 10000 }
+      );
+      const rosterTxt = await alpha.page.locator('#fh-roster-body').innerText();
+      assert(rosterTxt.includes('Bot 1') && rosterTxt.includes('Bot 2'), `Expected Bot 1 & Bot 2 in roster, got: ${rosterTxt}`);
+      await alpha.page.click('#fh-card-series button:has-text("Record Heat")');
+      await alpha.page.waitForTimeout(500);
+      const seriesTxt = await alpha.page.locator('#fh-series-tbody').innerText();
+      assert(!seriesTxt.includes('Bot 1') && !seriesTxt.includes('Bot 2'), `Bots must not appear in Series Scoreboard: ${seriesTxt}`);
+      await alpha.page.click('#tab-waypoints');
+      await alpha.page.waitForTimeout(300);
+      const regSbTxt = await alpha.page.locator('#regattaScoreboardBody').innerText();
+      assert(!regSbTxt.includes('Bot 1') && !regSbTxt.includes('Bot 2'), `Bots must not appear in Regatta Scoreboard: ${regSbTxt}`);
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.selectOption('#fh-active-select', '');
+    });
+    await test('25. Continuous Recurring Fleet Event (0 Count / Dropdown + Auto -5m Rollover)', async () => {
+      const contName = `E2E_Continuous_${RUN_ID}`;
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.click('button:has-text("+ Create Event...")');
+      await alpha.page.waitForSelector('#fh-create-modal.open');
+      await alpha.page.selectOption('#fhm-group-type', 'casual');
+      await alpha.page.selectOption('#fhm-recur-interval', '30m');
+      await alpha.page.selectOption('#fhm-recur-preset', 'custom');
+      assert(await alpha.page.locator('#fhm-recur-count').isVisible(), 'Custom count input visible for 2-99 override');
+      await alpha.page.selectOption('#fhm-recur-preset', '0');
+      assert((await alpha.page.locator('#fhm-recur-interval').inputValue()) === '30m', 'Recurrence interval dropdown stays untouched');
+      assert(!(await alpha.page.locator('#fhm-recur-count').isVisible()), 'Custom count input hidden when Continuous selected');
+
+      await alpha.page.fill('#fhm-name', contName);
+      await alpha.page.selectOption('#fhm-mode', 'sim');
+      await alpha.page.click('#fh-create-modal button[onclick*="submitCreateModal"]');
+      await alpha.page.waitForTimeout(700);
+
+      const contId = psql(`SELECT id FROM sailing_groups WHERE name = '${contName}' AND is_continuous = true LIMIT 1;`);
+      assert(contId, 'Continuous event created in PostgreSQL with is_continuous=true');
+
+      // Set start_time in the past so duration has just expired -> joining triggers automatic rollover to heat #2 +5m
+      psql(`UPDATE sailing_groups SET start_time = NOW() - INTERVAL '65 minutes', duration_mins = 60 WHERE id = '${contId}';`);
+
+      await alpha.page.reload({ waitUntil: 'networkidle' });
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.waitForFunction((id) => !!document.querySelector(`#fh-active-select option[value="${id}"]`), contId);
+      await alpha.page.selectOption('#fh-active-select', contId);
+      await alpha.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
+      await alpha.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
+      await alpha.page.waitForFunction(() => document.querySelector('#fh-ws-txt')?.innerText === 'WS: Live', null, { timeout: 5000 });
+
+      const rolled = psql(`SELECT heat_num || ':' || (EXTRACT(EPOCH FROM (start_time - NOW())) > 240)::text FROM sailing_groups WHERE id = '${contId}';`);
+      assert(rolled === '2:true', `Expected continuous event to roll over to heat 2 with ~5m countdown, got "${rolled}"`);
+      const wsStatus = await alpha.page.locator('#fh-ws-txt').innerText();
+      assert(wsStatus === 'WS: Live', `Expected session to remain Live after rollover, got "${wsStatus}"`);
+      await alpha.page.selectOption('#fh-active-select', '');
     });
   } finally {
     await browser.close();
