@@ -492,6 +492,7 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
 <div class="header-right">
 <span class="status-pill" id="wpBadge">WP 1</span>
 <span class="status-pill online" id="connStatus">Online</span>
+<button type="button" class="mini-btn" id="hdrHelpBtn" style="padding:4px 9px;font-size:11px;" onclick="openUiHelpModal()">? Help</button>
 </div>
 </header>
 <main>
@@ -7833,6 +7834,124 @@ detectHardwareHost().then(() => { tickLoop(); // 1. Unthrottled Web Worker Ticke
     window.addEventListener(evt, requestWakeLock, { passive: true });
   });
 })(); });
+</script>
+<div id="fh-help-modal" class="fh-modal-backdrop" onclick="if(event.target===this)closeUiHelpModal()">
+  <div class="fh-modal" style="max-width:920px;width:96%;height:88vh;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;">
+    <div class="fh-modal-hdr" style="flex-shrink:0;">
+      <strong style="font-size:15px;color:var(--cyan);">SAILINGIO USER &amp; OPERATOR GUIDE</strong>
+      <button type="button" class="fh-btn danger" style="padding:4px 10px;" onclick="closeUiHelpModal()">Close</button>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;padding-bottom:8px;border-bottom:1px solid var(--g-border);flex-shrink:0;">
+      <button type="button" class="mini-btn" onclick="scrollHelpTo('')">Top</button>
+      <button type="button" class="mini-btn" onclick="scrollHelpTo('1. Dashboard')">1. Dashboard</button>
+      <button type="button" class="mini-btn" onclick="scrollHelpTo('2. Waypoints')">2. Waypoints</button>
+      <button type="button" class="mini-btn" onclick="scrollHelpTo('3. Fleet')">3. Fleet</button>
+      <button type="button" class="mini-btn" onclick="scrollHelpTo('4. Polar')">4. Polar</button>
+      <button type="button" class="mini-btn" onclick="scrollHelpTo('5. Settings')">5. Settings</button>
+    </div>
+    <div id="fh-help-body" style="flex:1;min-height:0;overflow-y:auto;padding:10px 4px;font-size:13px;line-height:1.55;color:#E2E8F0;">Loading guide...</div>
+  </div>
+</div>
+<script>
+let uiHelpLoaded = false;
+function scrollHelpTo(prefix) {
+  const body = document.getElementById('fh-help-body');
+  if (!body) return;
+  if (!prefix) { body.scrollTop = 0; return; }
+  const h2 = Array.from(body.querySelectorAll('h2')).find(el => el.textContent.includes(prefix));
+  if (h2) h2.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function closeUiHelpModal() {
+  document.getElementById('fh-help-modal')?.classList.remove('open');
+}
+function loadScriptOnce(src) {
+  return new Promise((resolve) => {
+    if (document.querySelector('script[src="' + src + '"]')) return resolve();
+    const s = document.createElement('script');
+    s.src = src; s.async = true;
+    s.onload = () => resolve();
+    s.onerror = () => resolve();
+    document.head.appendChild(s);
+  });
+}
+function renderMarkdownSafe(md) {
+  const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const lines = md.split(String.fromCharCode(10));
+  let html = '';
+  let inMermaid = false;
+  let mermaidBuf = new Array();
+
+  for (let raw of lines) {
+    const line = raw.replace(/\r$/, '');
+    if (line.trim().startsWith('```mermaid')) {
+      inMermaid = true;
+      mermaidBuf = new Array();
+      continue;
+    }
+    if (inMermaid) {
+      if (line.trim().startsWith('```')) {
+        inMermaid = false;
+        html += '<pre class="mermaid" style="background:#0B1118;border:1px solid #263545;border-radius:8px;padding:10px;margin:10px 0;overflow-x:auto;font-family:inherit;">' + esc(mermaidBuf.join(String.fromCharCode(10))) + '</pre>\n';
+      } else {
+        mermaidBuf.push(line);
+      }
+      continue;
+    }
+    const imgM = line.trim().match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (imgM) {
+      const alt = esc(imgM[1]);
+      const url = imgM[2].startsWith('http') || imgM[2].startsWith('/') ? imgM[2] : ('/doc/' + imgM[2]);
+      html += '<div style="margin:10px 0;"><img src="' + url + '" alt="' + alt + '" style="max-width:100%;height:auto;display:block;border-radius:8px;border:1px solid #263545;" /></div>\n';
+      continue;
+    }
+    let fmt = esc(line)
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+      .replace(/`([^`]+)`/g, '<code style="background:#0B1118;padding:1px 5px;border-radius:4px;color:#00C7BE;">$1</code>');
+
+    if (line.startsWith('### ')) {
+      html += '<h3 style="color:#00C7BE;margin:16px 0 6px;">' + fmt.slice(4) + '</h3>\n';
+    } else if (line.startsWith('## ')) {
+      html += '<h2 style="color:#38BDF8;border-bottom:1px solid #263545;padding-bottom:4px;margin:20px 0 8px;">' + fmt.slice(3) + '</h2>\n';
+    } else if (line.startsWith('# ')) {
+      html += '<h1 style="color:#FFFFFF;margin:0 0 12px;">' + fmt.slice(2) + '</h1>\n';
+    } else if (/^\s*[-*]\s+/.test(line)) {
+      const indent = line.startsWith('  ') ? '28px' : '14px';
+      html += '<div style="margin:4px 0 4px ' + indent + ';">&bull; ' + fmt.replace(/^\s*[-*]\s+/, '') + '</div>\n';
+    } else if (/^\s*\d+\.\s+/.test(line)) {
+      html += '<div style="margin:5px 0 5px 14px;">' + fmt.trim() + '</div>\n';
+    } else if (line.trim() === '---') {
+      html += '<hr style="border:none;border-top:1px solid #263545;margin:14px 0;" />\n';
+    } else if (line.trim()) {
+      html += '<p style="margin:6px 0;">' + fmt + '</p>\n';
+    }
+  }
+  return html;
+}
+async function openUiHelpModal() {
+  const modal = document.getElementById('fh-help-modal');
+  const body = document.getElementById('fh-help-body');
+  if (!modal || !body) return;
+  modal.classList.add('open');
+  if (!uiHelpLoaded) {
+    try {
+      const res = await fetch('/doc/ui.md?t=' + Date.now());
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const md = await res.text();
+      body.innerHTML = renderMarkdownSafe(md);
+      uiHelpLoaded = true;
+      const cdnBase = 'https://' + 'cdn.jsdelivr.net' + '/npm/';
+      await loadScriptOnce(cdnBase + 'mermaid@10/dist/mermaid.min.js');
+      if (window.mermaid) {
+        window.mermaid.initialize({ startOnLoad: false, theme: 'dark' });
+        await window.mermaid.run({ nodes: body.querySelectorAll('.mermaid') });
+      }
+    } catch (e) {
+      body.innerHTML = '<div class="fh-err">Could not load /doc/ui.md: ' + e.message + '</div>';
+    }
+  }
+  body.scrollTop = 0;
+}
 </script>
 </body>
 </html>

@@ -11,6 +11,7 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./public:/srv/public:ro
+      - ./doc:/srv/doc:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:

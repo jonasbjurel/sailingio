@@ -25,7 +25,12 @@
                 reverse_proxy api:3000
         }
 
-        handle /api/* {
+        handle /doc/* {
+		root * /srv
+		file_server
+	}
+
+	handle /api/* {
                 reverse_proxy api:3000
         }
 
