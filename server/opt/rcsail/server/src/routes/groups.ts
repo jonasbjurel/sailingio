@@ -28,6 +28,7 @@ query(`
   ALTER TABLE sailing_groups ADD COLUMN IF NOT EXISTS bot_count INT DEFAULT 0;
   ALTER TABLE sailing_groups ADD COLUMN IF NOT EXISTS is_continuous BOOLEAN DEFAULT false;
   ALTER TABLE sailing_groups ADD COLUMN IF NOT EXISTS heat_num INT DEFAULT 1;
+  ALTER TABLE race_results ADD COLUMN IF NOT EXISTS protest_penalties INT DEFAULT 0;
   CREATE TABLE IF NOT EXISTS pending_email_referrals (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), group_id UUID NOT NULL REFERENCES sailing_groups(id) ON DELETE CASCADE, invited_email TEXT NOT NULL, invited_by UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE (group_id, invited_email));
 `).catch((err: any) => console.error('schema init error:', err));
 
@@ -572,6 +573,7 @@ router.get('/:groupId/standings', requireAuth, async (req: AuthRequest, res) => 
         points::numeric(6,2) AS points,
         finish_time_sec,
         ocs_count,
+        protest_penalties,
         status,
         recorded_at
       FROM race_results
@@ -595,8 +597,8 @@ router.post('/:groupId/results', requireAuth, async (req: AuthRequest, res) => {
     for (const e of entries) {
       if (!e.boatId || String(e.boatId).startsWith('bot-')) continue;
       await query(`
-        INSERT INTO race_results (group_id, race_num, boat_id, boat_name, hull_color, user_id, place, points, finish_time_sec, ocs_count, status)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        INSERT INTO race_results (group_id, race_num, boat_id, boat_name, hull_color, user_id, place, points, finish_time_sec, ocs_count, protest_penalties, status)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
         ON CONFLICT (group_id, race_num, boat_id)
         DO UPDATE SET
           boat_name = EXCLUDED.boat_name,
@@ -605,6 +607,7 @@ router.post('/:groupId/results', requireAuth, async (req: AuthRequest, res) => {
           points = EXCLUDED.points,
           finish_time_sec = EXCLUDED.finish_time_sec,
           ocs_count = EXCLUDED.ocs_count,
+          protest_penalties = EXCLUDED.protest_penalties,
           status = EXCLUDED.status,
           recorded_at = NOW()
       `, [
@@ -618,6 +621,7 @@ router.post('/:groupId/results', requireAuth, async (req: AuthRequest, res) => {
         Number(e.points || 1),
         Number(e.finishTimeSec || 0),
         Number(e.ocsCount || 0),
+        Number(e.protestPenalties || 0),
         String(e.status || 'FINISHED')
       ]);
     }

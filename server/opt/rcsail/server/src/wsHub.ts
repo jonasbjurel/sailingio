@@ -407,6 +407,18 @@ export function attachFleetWebSocketHub(server: http.Server): void {
             });
           }
 
+          else if ((msg.type === 'PROTEST_CALL' || msg.type === 'UMPIRE_RULING') && meta.activeGroupId) {
+            const cfg = await getGroupConfig(meta.activeGroupId);
+            if (!cfg || (cfg.group_type !== 'casual' && cfg.group_type !== 'match_race')) return;
+            broadcastToGroup(meta.activeGroupId, Object.assign({}, msg, {
+              groupId: meta.activeGroupId,
+              fromUserId: meta.userId,
+              fromAlias: meta.alias,
+              fromBoatName: meta.boatName,
+              ts: Date.now(),
+            }));
+          }
+
           else if (msg.type === 'GROUP_SETTINGS_UPDATED' && meta.activeGroupId) {
             if (meta.role !== 'owner' && meta.role !== 'admin') return;
             await getGroupConfig(meta.activeGroupId, true);

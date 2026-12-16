@@ -1193,6 +1193,79 @@ async function cleanup() {
       assert(wsStatus === 'WS: Live', `Expected session to remain Live after rollover, got "${wsStatus}"`);
       await alpha.page.selectOption('#fh-active-select', '');
     });
+    await test('26. Automatic RRS/Appendix E Umpire Protest Button, Motivation & Penalties (Fleet + Match Race)', async () => {
+      const schId = psql(`SELECT id FROM sailing_groups WHERE name = 'E2E_Instructor_${RUN_ID}' LIMIT 1;`);
+      if (schId) {
+        await alpha.page.selectOption('#fh-active-select', schId);
+        await alpha.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
+        await alpha.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
+        await alpha.page.click('#tab-waypoints');
+        assert(!(await alpha.page.locator('#wpProtestBtn').isVisible()), 'Protest button hidden in Sail School');
+        await alpha.page.click('#tab-fleet');
+        await alpha.page.selectOption('#fh-active-select', '');
+      }
+
+      const flName = `E2E_ProtestFleet_${RUN_ID}`;
+      await alpha.page.click('button:has-text("+ Create Event...")');
+      await alpha.page.waitForSelector('#fh-create-modal.open');
+      await alpha.page.fill('#fhm-name', flName);
+      await alpha.page.selectOption('#fhm-group-type', 'casual');
+      await alpha.page.selectOption('#fhm-mode', 'sim');
+      await alpha.page.click('#fh-create-modal button[onclick*="submitCreateModal"]');
+      await alpha.page.waitForTimeout(700);
+      const flId = psql(`SELECT id FROM sailing_groups WHERE name = '${flName}' LIMIT 1;`);
+      psql(`INSERT INTO group_members (group_id, user_id, role, active_boat_id) VALUES ('${flId}', '${bravo.userId}', 'member', '${bravo.boatId}') ON CONFLICT DO NOTHING;`);
+
+      for (const cli of [alpha, bravo]) {
+        await cli.page.reload({ waitUntil: 'networkidle' });
+        await cli.page.click('#tab-fleet');
+        await cli.page.waitForFunction((id) => !!document.querySelector(`#fh-active-select option[value="${id}"]`), flId);
+        await cli.page.selectOption('#fh-active-select', flId);
+        await cli.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
+        await cli.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
+        await cli.page.waitForFunction(() => document.querySelector('#fh-ws-txt')?.innerText === 'WS: Live', null, { timeout: 5000 });
+      }
+
+      await alpha.page.evaluate(() => {
+        if (typeof setMode === 'function') setMode(1);
+        window.DEMO_SIM.twd = 0; window.DEMO_SIM.hdg = 315; window.DEMO_SIM.targetHdg = 315;
+        window.DEMO_SIM.lat = 59.240000; window.DEMO_SIM.lon = 18.300000;
+      });
+      await bravo.page.evaluate(() => {
+        if (typeof setMode === 'function') setMode(1);
+        window.DEMO_SIM.twd = 0; window.DEMO_SIM.hdg = 45; window.DEMO_SIM.targetHdg = 45;
+        window.DEMO_SIM.lat = 59.240018; window.DEMO_SIM.lon = 18.300000;
+      });
+      await alpha.page.waitForTimeout(900);
+
+      await alpha.page.click('#tab-waypoints');
+      assert(await alpha.page.locator('#wpProtestBtn').isVisible(), 'Protest button visible in Fleet Race');
+      await alpha.page.click('#wpProtestBtn');
+      await alpha.page.waitForSelector('#umpireRulingBanner.show.penalty', { timeout: 4000 });
+      const bannerTxt = await alpha.page.locator('#umpireRulingBanner').innerText();
+      assert(bannerTxt.includes('RRS Rule 10') && bannerTxt.includes(bravo.boat), `Expected Rule 10 penalty to Bravo, got: "${bannerTxt}"`);
+
+      await bravo.page.waitForFunction(() => (window.UMPIRE_STATE?.fleetPenalties || 0) >= 1, null, { timeout: 5000 });
+
+      // Verify Match-Race 360-degree penalty turn clears activePenalty
+      const mrCleared = await bravo.page.evaluate(() => {
+        window.UMPIRE_STATE.activePenalty = true;
+        window.UMPIRE_STATE.turnAccumDeg = 0;
+        window.UMPIRE_STATE.lastHdg = 0;
+        for (const h of [90, 180, 270, 355]) {
+          window.DEMO_SIM.hdg = h;
+          if (typeof liveGps !== 'undefined') liveGps.hdg = h;
+          if (window.FleetHub?.updateMatchRacePenaltyTurn) window.FleetHub.updateMatchRacePenaltyTurn(h);
+        }
+        return window.UMPIRE_STATE.activePenalty === false;
+      });
+      assert(mrCleared, 'Match-Race 360-degree turn clears active penalty');
+
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.selectOption('#fh-active-select', '');
+      await bravo.page.click('#tab-fleet');
+      await bravo.page.selectOption('#fh-active-select', '');
+    });
   } finally {
     await browser.close();
     await cleanup();

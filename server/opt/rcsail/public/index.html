@@ -117,6 +117,26 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
 .tab svg { width: 24px; height: 24px; fill: currentColor; }
 .toast { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.85); color: #fff; padding: 10px 18px; border-radius: 20px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity 0.25s; z-index: 99; }
 .toast.show { opacity: 1; }
+  .touch-helm-dock {
+    display: none; position: fixed; left: 10px; right: 10px; bottom: 82px; z-index: 45;
+    background: rgba(11, 17, 24, 0.92); border: 1px solid var(--g-border);
+    border-radius: 14px; padding: 8px 10px; backdrop-filter: blur(6px);
+    justify-content: space-between; align-items: center; gap: 10px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.55); touch-action: none;
+  }
+  .touch-helm-dock.show { display: flex; }
+  .th-group { display: flex; align-items: center; gap: 6px; }
+  .th-lbl { font-size: 9px; font-weight: 800; color: var(--g-label); letter-spacing: 0.5px; text-transform: uppercase; writing-mode: vertical-rl; transform: rotate(180deg); }
+  .th-btn {
+    min-width: 52px; height: 48px; border-radius: 10px; border: 1px solid #2C4159;
+    background: #162231; color: #FFFFFF; font-size: 14px; font-weight: 800;
+    cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: none;
+    display: inline-flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1;
+  }
+  .th-btn:active, .th-btn.pressed { background: var(--blue); border-color: var(--cyan); }
+  .th-btn.port:active, .th-btn.port.pressed { background: #D9382E; border-color: #FF6B63; }
+  .th-btn.stbd:active, .th-btn.stbd.pressed { background: #28A745; border-color: #34C759; }
+  .th-sub { font-size: 9px; font-weight: 700; color: var(--g-label); }
   #gmapContainer { z-index: 5 !important; }
   #gmapContainer .leaflet-tile-pane { z-index: 200 !important; opacity: 1 !important; }
   #gmapContainer img.leaflet-tile {
@@ -283,9 +303,26 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
     letter-spacing: 0.2px;
   }
   .ais-alert-banner.show { display: block; }
+  .protest-map-btn {
+    display: none; position: absolute; left: 10px; top: 50%;
+    z-index: 620; background: linear-gradient(135deg, #D9382E, #FF3B30);
+    border: 2px solid #FFFFFF; color: #FFFFFF; border-radius: 10px;
+    padding: 10px 9px; font-size: 11px; font-weight: 900; letter-spacing: 0.6px;
+    cursor: pointer; box-shadow: 0 6px 18px rgba(255,59,48,0.55);
+    writing-mode: vertical-rl; text-orientation: mixed; transform: translateY(-50%) rotate(180deg);
+  }
+  .protest-map-btn.show { display: block; }
+  .protest-map-btn:active { scale: 0.95; }
+  .umpire-banner {
+    display: none; border-radius: 8px; padding: 9px 12px; margin-bottom: 10px;
+    font-size: 12px; font-weight: 700; line-height: 1.35;
+  }
+  .umpire-banner.show { display: block; }
+  .umpire-banner.penalty { background: rgba(255, 59, 48, 0.22); border: 1.5px solid #FF3B30; color: #FFD2CF; }
+  .umpire-banner.dismissed { background: rgba(52, 199, 89, 0.18); border: 1.5px solid #34C759; color: #D1FAE5; }
   .prestart-lobby {
     display: none;
-    background: linear-gradient(145deg, #0B1420, #152438);
+    background: linear-gradient(145deg, rgba(11, 20, 32, 0.72), rgba(21, 36, 56, 0.78)), url('/endeavour-lobby.jpg') center/cover no-repeat;
     border: 2px solid var(--amber);
     border-radius: 14px;
     padding: 28px 18px;
@@ -554,6 +591,7 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
           </div>
         </div>
         <div class="ais-alert-banner" id="aisCpaBanner"></div>
+        <div class="umpire-banner" id="umpireRulingBanner"></div>
 
 	<div class="map-card">
 		<div class="map-toolbar">
@@ -577,6 +615,7 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
 		<div class="map-stage">
 			<div id="gmapContainer"></div>
 			<canvas id="offlinePlotter"></canvas>
+			<button type="button" class="protest-map-btn" id="wpProtestBtn" onclick="FleetHub.callProtest()">PROTEST</button>
 
 
 <div class="map-hud-stack">
@@ -1372,6 +1411,13 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
           </div>
           <label class="switch"><input type="checkbox" id="aisToggle" checked onchange="setAisEnabled(this.checked)"><span class="slider"></span></label>
         </div>
+        <div class="row">
+          <div>
+            <span class="row-label">Touch Helm &amp; Sheet Controls</span>
+            <span class="row-sub">Show on-screen thumb controls in Manual &amp; Heading modes</span>
+          </div>
+          <label class="switch"><input type="checkbox" id="touchControlsToggle" onchange="setTouchControlsEnabled(this.checked)"><span class="slider"></span></label>
+        </div>
       </div>
 
       <div class="card" style="margin-bottom:10px;">
@@ -1523,6 +1569,26 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
 
 </main>
 
+<div class="touch-helm-dock" id="mobileHelmDock">
+  <div class="th-group">
+    <span class="th-lbl">SHEET</span>
+    <button type="button" class="th-btn" data-simkey="up" onpointerdown="bindTouchKey(event,this,'up')" onpointerup="releaseTouchKey(event,this,'up')" onpointercancel="releaseTouchKey(event,this,'up')">IN<span class="th-sub">TRIM</span></button>
+    <button type="button" class="th-btn" data-simkey="down" onpointerdown="bindTouchKey(event,this,'down')" onpointerup="releaseTouchKey(event,this,'down')" onpointercancel="releaseTouchKey(event,this,'down')">OUT<span class="th-sub">EASE</span></button>
+  </div>
+  <div class="th-group" id="thManualPad">
+    <button type="button" class="th-btn port" data-simkey="left" onpointerdown="bindTouchKey(event,this,'left')" onpointerup="releaseTouchKey(event,this,'left')" onpointercancel="releaseTouchKey(event,this,'left')">&#9664;<span class="th-sub">PORT</span></button>
+    <button type="button" class="th-btn" onclick="centerTouchRudder()">0&deg;<span class="th-sub">MID</span></button>
+    <button type="button" class="th-btn stbd" data-simkey="right" onpointerdown="bindTouchKey(event,this,'right')" onpointerup="releaseTouchKey(event,this,'right')" onpointercancel="releaseTouchKey(event,this,'right')">&#9654;<span class="th-sub">STBD</span></button>
+    <span class="th-lbl">RUDDER</span>
+  </div>
+  <div class="th-group" id="thHeadingPad" style="display:none;">
+    <button type="button" class="th-btn port" style="min-width:44px;" onclick="nudgeTargetHdg(-10)">-10&deg;</button>
+    <button type="button" class="th-btn port" style="min-width:42px;" onclick="nudgeTargetHdg(-1)">-1&deg;</button>
+    <button type="button" class="th-btn stbd" style="min-width:42px;" onclick="nudgeTargetHdg(1)">+1&deg;</button>
+    <button type="button" class="th-btn stbd" style="min-width:44px;" onclick="nudgeTargetHdg(10)">+10&deg;</button>
+    <span class="th-lbl">HDG</span>
+  </div>
+</div>
 <nav class="tabbar">
 <button class="tab active" id="tab-dashboard" onclick="switchTab('dashboard')"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10.011 10.011 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8.009 8.009 0 0 1-8 8zm3.5-11.5-5 2-2 5 5-2z"/></svg><span>Dashboard</span></button>
 
@@ -2158,6 +2224,56 @@ let liveState = stepPhysics();
 let activeWpIdx = 0, selectedPolarBin = -1, audioCtx = null, lastCallout = "", trainingState = false;
 let lmap = null, lmapReady = false, seaViewEnabled = true, lBoatMarker = null, lWpMarkers = Array.of(), lCourseLine = null;
 
+const isTouchDeviceDefault = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+let touchControlsEnabled = safeStorage.get('touch_controls_enabled') !== ''
+  ? (safeStorage.get('touch_controls_enabled') === 'true')
+  : isTouchDeviceDefault;
+
+function setTouchControlsEnabled(on) {
+  touchControlsEnabled = !!on;
+  safeStorage.set('touch_controls_enabled', touchControlsEnabled ? 'true' : 'false');
+  updateTouchHelmDock();
+}
+
+function updateTouchHelmDock() {
+  const dock = document.getElementById('mobileHelmDock');
+  if (!dock) return;
+  const m = window.DEMO_SIM ? Number(window.DEMO_SIM.mode) : 2;
+  const onSailView = document.getElementById('view-dashboard')?.classList.contains('active') ||
+                     document.getElementById('view-waypoints')?.classList.contains('active');
+  const shouldShow = touchControlsEnabled && onSailView && (m === 0 || m === 1);
+  dock.classList.toggle('show', shouldShow);
+  const manPad = document.getElementById('thManualPad');
+  const hdgPad = document.getElementById('thHeadingPad');
+  if (manPad) manPad.style.display = (m === 0) ? 'flex' : 'none';
+  if (hdgPad) hdgPad.style.display = (m === 1) ? 'flex' : 'none';
+}
+
+function bindTouchKey(ev, btn, key) {
+  if (ev && btn && ev.pointerId !== undefined) {
+    try { btn.setPointerCapture(ev.pointerId); } catch (_) {}
+  }
+  if (btn) btn.classList.add('pressed');
+  if (window.SIM_KEYS) window.SIM_KEYS[key] = true;
+}
+
+function releaseTouchKey(ev, btn, key) {
+  if (ev && btn && ev.pointerId !== undefined) {
+    try { btn.releasePointerCapture(ev.pointerId); } catch (_) {}
+  }
+  if (btn) btn.classList.remove('pressed');
+  if (window.SIM_KEYS) window.SIM_KEYS[key] = false;
+}
+
+function centerTouchRudder() {
+  if (window.DEMO_SIM) window.DEMO_SIM.rudOut = 1500;
+}
+
+function nudgeTargetHdg(delta) {
+  if (!window.DEMO_SIM) return;
+  window.DEMO_SIM.targetHdg = ((window.DEMO_SIM.targetHdg ?? window.DEMO_SIM.hdg ?? 0) + delta + 360) % 360;
+}
+
 function switchTab(tab) {
 document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
 document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
@@ -2166,6 +2282,7 @@ document.getElementById('tab-' + tab).classList.add('active');
 const titles = { dashboard: 'Dashboard', waypoints: 'Waypoints', fleet: 'Fleet Hub', polar: 'Polar Diagram', settings: 'Settings' };
 document.getElementById('pageTitle').textContent = Reflect.get(titles, tab) || 'Dashboard';
 document.body.classList.toggle('garmin-mode', tab !== 'settings');
+updateTouchHelmDock();
 if (tab === 'waypoints') {
 if (seaViewEnabled && !lmapReady) initSeaMap();
 renderPlotter();
@@ -3529,6 +3646,7 @@ function setMode(m) {
     wpSel.value = String(m);
     wpSel.blur();
   }
+  if (typeof updateTouchHelmDock === 'function') updateTouchHelmDock();
   if (!isStandaloneSim) {
     fetch('/api/mode?val=' + m, { method: 'POST' }).catch(() => {});
   }
@@ -3851,6 +3969,9 @@ async function factoryReset() {
 
 const aisEl = document.getElementById('aisToggle');
 if (aisEl) aisEl.checked = aisEnabled;
+const tcEl = document.getElementById('touchControlsToggle');
+if (tcEl) tcEl.checked = touchControlsEnabled;
+updateTouchHelmDock();
 if (aisEnabled) fetchLiveAisTargets();
 setInterval(fetchLiveAisTargets, 15000);
 
@@ -4558,7 +4679,7 @@ const FleetHub = (() => {
 
       const outDist = (bx - geo.p1.x) * geo.startOutDir.x + (by - geo.p1.y) * geo.startOutDir.y;
       const crossedStart = (!window.PRESTART_AI?.ocs && rs.legIndex === 0 && rs.prevSideSign !== null && rs.prevSideSign < 0 && alongLeg1 >= 0 && outDist >= -2 && outDist <= 23);
-      const crossedFinish = (rs.legIndex === 5 && rs.prevSideSign !== null && rs.prevSideSign > 0 && alongLeg1 <= 0 && outDist >= -2 && outDist <= 23);
+      const crossedFinish = (!window.UMPIRE_STATE?.activePenalty && rs.legIndex === 5 && rs.prevSideSign !== null && rs.prevSideSign > 0 && alongLeg1 <= 0 && outDist >= -2 && outDist <= 23);
       rs.prevSideSign = alongLeg1;
 
       if (crossedStart) {
@@ -4663,6 +4784,8 @@ const FleetHub = (() => {
       etaNextSec,
       ocsPenalty: Boolean(window.PRESTART_AI && window.PRESTART_AI.ocs),
       ocsCount: rs.ocsCount || 0,
+      protestPenalties: Number(window.UMPIRE_STATE?.fleetPenalties || 0),
+      mrPenaltyActive: Boolean(window.UMPIRE_STATE?.activePenalty),
       finished: Boolean(rs.finished),
       finishTimeSec: rs.finishTimeSec || 0
     };
@@ -4709,6 +4832,8 @@ const FleetHub = (() => {
         distToNextM: Number(p.distToNextM ?? 0),
         ocsPenalty: Boolean(p.ocsPenalty),
         ocsCount: Number(p.ocsCount ?? 0),
+        protestPenalties: Number(p.protestPenalties ?? 0),
+        mrPenaltyActive: Boolean(p.mrPenaltyActive),
         finished: Boolean(p.finished),
         finishTimeSec: Number(p.finishTimeSec ?? 0)
       });
@@ -4739,8 +4864,8 @@ const FleetHub = (() => {
       const isCleanFinish = e.finished && !e.ocsPenalty;
       return {
         boatId: e.boatId, boatName: e.boatName, hullColor: e.hullColor, userId: e.userId,
-        place, points: isCleanFinish ? place : (totalBoats + 1),
-        finishTimeSec: e.finishTimeSec, ocsCount: e.ocsCount,
+        place, points: (isCleanFinish ? place : (totalBoats + 1)) + Number(e.protestPenalties || 0) * 2,
+        finishTimeSec: e.finishTimeSec, ocsCount: e.ocsCount, protestPenalties: Number(e.protestPenalties || 0),
         status: e.ocsPenalty ? 'OCS' : (e.finished ? 'FINISHED' : 'DNF')
       };
     });
@@ -4903,6 +5028,8 @@ const FleetHub = (() => {
         etaNextSec: Number(p.etaNextSec ?? 0),
         ocsPenalty: Boolean(p.ocsPenalty),
         ocsCount: Number(p.ocsCount ?? 0),
+        protestPenalties: Number(p.protestPenalties ?? 0),
+        mrPenaltyActive: Boolean(p.mrPenaltyActive),
         finished: Boolean(p.finished),
         finishTimeSec: Number(p.finishTimeSec ?? 0)
       });
@@ -4924,8 +5051,12 @@ const FleetHub = (() => {
         : (r.distToNextM + ' m to ' + nextTarget + ' · VMG ' + r.vmgToNext.toFixed(1) + ' kt' + (r.etaNextSec > 0 ? ' (ETA ' + fmtRaceDuration(r.etaNextSec) + ')' : ''));
 
       let penHtml = '<span style="color:#34C759;font-weight:700;">Clean</span>';
-      if (r.ocsPenalty) {
+      if (r.mrPenaltyActive) {
+        penHtml = '<span style="background:rgba(255,59,48,0.22);color:#FF6B63;border:1px solid #FF3B30;padding:2px 6px;border-radius:4px;font-weight:800;font-size:10px;">360&deg; PENALTY TURN</span>';
+      } else if (r.ocsPenalty) {
         penHtml = '<span style="background:rgba(255,59,48,0.22);color:#FF6B63;border:1px solid #FF3B30;padding:2px 6px;border-radius:4px;font-weight:800;font-size:10px;">OCS GO-AROUND</span>';
+      } else if (r.protestPenalties > 0) {
+        penHtml = '<span style="background:rgba(255,149,0,0.22);color:#FFC46B;border:1px solid #FF9500;padding:2px 6px;border-radius:4px;font-weight:800;font-size:10px;">+' + (r.protestPenalties * 2) + ' PTS PENALTY</span>';
       } else if (r.ocsCount > 0) {
         penHtml = '<span style="color:#FF9500;font-weight:700;">Cleared (' + r.ocsCount + 'x Go-Around)</span>';
       } else if (r.finished) {
@@ -5110,6 +5241,7 @@ const FleetHub = (() => {
       const elapsedSec = Math.floor((nowMs - startMs) / 1000);
       const remSec = Math.ceil((endMs - nowMs) / 1000);
       if (typeof liveGps !== 'undefined' && liveGps.valid) {
+        updateMatchRacePenaltyTurn(liveGps.hdg || 0);
         evaluateRegattaProgress(liveGps.lat, liveGps.lon, elapsedSec);
       }
       bar.classList.add('racing');
@@ -5934,6 +6066,170 @@ const FleetHub = (() => {
     };
   }
 
+
+  window.UMPIRE_STATE = {
+    activePenalty: false, penaltyRule: '', penaltyMotivation: '',
+    turnAccumDeg: 0, lastHdg: null, fleetPenalties: 0, lastRuling: null
+  };
+
+  function syncProtestButtonVisibility() {
+    const btn = document.getElementById('wpProtestBtn');
+    if (!btn) return;
+    const g = activeGroupsCache.find(x => x.id === cfg.activeGroupId);
+    const allowed = Boolean(g && (g.group_type === 'casual' || g.group_type === 'match_race'));
+    btn.classList.toggle('show', allowed);
+  }
+
+  function showUmpireBanner(ruling) {
+    window.UMPIRE_STATE.lastRuling = ruling;
+    const el = document.getElementById('umpireRulingBanner');
+    if (!el) return;
+    el.className = 'umpire-banner show ' + (ruling.accepted ? 'penalty' : 'dismissed');
+    const prefix = ruling.accepted
+      ? ('UMPIRE PENALTY (' + esc(ruling.rule) + '): ' + esc(ruling.penalizedBoat) + ' — ')
+      : 'UMPIRE DISMISSED (GREEN FLAG): ';
+    el.innerHTML = '<strong>' + prefix + '</strong>' + esc(ruling.motivation);
+    if (typeof speakCallout === 'function') {
+      const spokenRule = String(ruling.rule || '').replace('(App. E)', 'Appendix E');
+      const spokenMot = String(ruling.motivation || '')
+        .replace(/\(App\. E\)/g, 'Appendix E')
+        .replace(/(\d+(?:\.\d+)?)m\b/g, '$1 meters');
+      const spokenText = ruling.accepted
+        ? ('Umpire ruling: ' + spokenRule + ', penalty to ' + ruling.penalizedBoat + '. ' + spokenMot)
+        : ('Umpire ruling: Protest dismissed. ' + spokenMot);
+      speakCallout(spokenText);
+    }
+  }
+
+  function updateMatchRacePenaltyTurn(curHdg) {
+    const us = window.UMPIRE_STATE;
+    if (!us.activePenalty) { us.lastHdg = curHdg; us.turnAccumDeg = 0; return; }
+    if (us.lastHdg === null) { us.lastHdg = curHdg; return; }
+    const delta = ((curHdg - us.lastHdg + 540) % 360) - 180;
+    us.lastHdg = curHdg;
+    us.turnAccumDeg += delta;
+    if (Math.abs(us.turnAccumDeg) >= 350) {
+      us.activePenalty = false;
+      us.turnAccumDeg = 0;
+      const el = document.getElementById('umpireRulingBanner');
+      if (el) {
+        el.className = 'umpire-banner show dismissed';
+        el.innerHTML = '<strong>PENALTY CLEARED:</strong> Full 360&deg; turn completed under RRS Appendix E.';
+      }
+      if (typeof speakCallout === 'function') speakCallout('Penalty turn completed');
+      if (typeof showToast === 'function') showToast('360° Penalty Turn Cleared!');
+    }
+  }
+
+  function adjudicateProtestRrs(protesterBoatName) {
+    const g = activeGroupsCache.find(x => x.id === cfg.activeGroupId);
+    if (!g || (g.group_type !== 'casual' && g.group_type !== 'match_race')) return null;
+
+    const geo = getCourseGeometry();
+    const sim = window.DEMO_SIM || {};
+    const bLat = sim.lat ?? liveGps?.lat ?? 0;
+    const bLon = sim.lon ?? liveGps?.lon ?? 0;
+    const bHdg = sim.hdg ?? liveGps?.hdg ?? 0;
+    const liveTwd = sim.twd ?? 315;
+    const mLat = 111320, mLon = 111320 * Math.cos(bLat * Math.PI / 180);
+
+    const bx = (bLon - (geo ? geo.wp1.lon : bLon)) * mLon;
+    const by = (bLat - (geo ? geo.wp1.lat : bLat)) * mLat;
+    const myRelW = ((bHdg - liveTwd + 540) % 360) - 180;
+    const iAmStbd = myRelW <= 0;
+    const wX = Math.sin(liveTwd * Math.PI / 180), wY = Math.cos(liveTwd * Math.PI / 180);
+
+    let best = null;
+    for (const p of getPeerBoats()) {
+      if (!p.lat || !p.lon) continue;
+      const px = (p.lon - (geo ? geo.wp1.lon : bLon)) * mLon;
+      const py = (p.lat - (geo ? geo.wp1.lat : bLat)) * mLat;
+      const distM = Math.hypot(px - bx, py - by);
+      if (distM > 8.0) continue; // 8m max hail range for 1m RC boat
+
+      const brgToPeer = (Math.atan2(px - bx, py - by) * 180 / Math.PI + 360) % 360;
+      const relBrg = Math.abs(((brgToPeer - bHdg + 540) % 360) - 180);
+      const pRelW = (((p.hdg || 0) - liveTwd + 540) % 360) - 180;
+      const peerStbd = pRelW <= 0;
+
+      let nearMark = false;
+      if (geo) {
+        for (const mPt of [geo.p1, geo.p2, geo.p3]) {
+          if (Math.hypot(bx - mPt.x, by - mPt.y) <= 4.0 && Math.hypot(px - mPt.x, py - mPt.y) <= 4.5) nearMark = true;
+        }
+      }
+
+      if (p.ocsPenalty && distM <= 4.0) {
+        best = { accepted: true, rule: 'RRS Rule 21.1', penalizedUserId: p.userId, penalizedBoatId: p.boatId, penalizedBoat: p.boatName,
+          motivation: p.boatName + ' was returning from OCS within ' + distM.toFixed(1) + 'm and failed to keep clear.' };
+        break;
+      } else if (nearMark && distM <= 3.5) {
+        best = { accepted: true, rule: 'RRS Rule 18.2 (App. E)', penalizedUserId: p.userId, penalizedBoatId: p.boatId, penalizedBoat: p.boatName,
+          motivation: p.boatName + ' failed to give mark-room inside the 4m (4-length) zone (' + distM.toFixed(1) + 'm).' };
+        break;
+      } else if (Math.abs(pRelW) < 22 && distM <= 3.0) {
+        best = { accepted: true, rule: 'RRS Rule 13', penalizedUserId: p.userId, penalizedBoatId: p.boatId, penalizedBoat: p.boatName,
+          motivation: p.boatName + ' tacked too close (' + distM.toFixed(1) + 'm) while passing head-to-wind.' };
+        break;
+      } else if (iAmStbd && !peerStbd && distM <= 4.0) {
+        best = { accepted: true, rule: 'RRS Rule 10', penalizedUserId: p.userId, penalizedBoatId: p.boatId, penalizedBoat: p.boatName,
+          motivation: p.boatName + ' on Port tack failed to keep clear of Starboard-tack ' + protesterBoatName + ' (' + distM.toFixed(1) + 'm).' };
+        break;
+      } else if (iAmStbd === peerStbd && distM <= 3.0) {
+        const peerWindward = (px * wX + py * wY) > (bx * wX + by * wY);
+        if (relBrg > 135) {
+          best = { accepted: true, rule: 'RRS Rule 12', penalizedUserId: p.userId, penalizedBoatId: p.boatId, penalizedBoat: p.boatName,
+            motivation: p.boatName + ' clear astern failed to keep clear of ' + protesterBoatName + ' clear ahead (' + distM.toFixed(1) + 'm).' };
+          break;
+        } else if (peerWindward) {
+          best = { accepted: true, rule: 'RRS Rule 11', penalizedUserId: p.userId, penalizedBoatId: p.boatId, penalizedBoat: p.boatName,
+            motivation: 'Windward boat ' + p.boatName + ' failed to keep clear of leeward ' + protesterBoatName + ' (' + distM.toFixed(1) + 'm).' };
+          break;
+        }
+      }
+    }
+
+    return best || {
+      accepted: false, rule: 'No Infringement', penalizedUserId: null, penalizedBoatId: null, penalizedBoat: '',
+      motivation: 'No rule breach found within 8m hail zone under RRS / Appendix E.'
+    };
+  }
+
+  function applyUmpireRulingLocally(ruling, groupType) {
+    showUmpireBanner(ruling);
+    if (!ruling.accepted) return;
+    const myBoat = myBoats.find(b => b.id === cfg.activeBoatId);
+    const isMe = (ruling.penalizedUserId && ruling.penalizedUserId === cfg.userId) ||
+                 (ruling.penalizedBoatId && ruling.penalizedBoatId === cfg.activeBoatId) ||
+                 (myBoat && ruling.penalizedBoat === myBoat.boat_name);
+    if (isMe) {
+      if (groupType === 'match_race') {
+        window.UMPIRE_STATE.activePenalty = true;
+        window.UMPIRE_STATE.penaltyRule = ruling.rule;
+        window.UMPIRE_STATE.penaltyMotivation = ruling.motivation;
+        window.UMPIRE_STATE.turnAccumDeg = 0;
+        window.UMPIRE_STATE.lastHdg = window.DEMO_SIM?.hdg ?? liveGps?.hdg ?? 0;
+      } else if (groupType === 'casual') {
+        window.UMPIRE_STATE.fleetPenalties = (window.UMPIRE_STATE.fleetPenalties || 0) + 1;
+      }
+    }
+  }
+
+  function callProtest() {
+    const g = activeGroupsCache.find(x => x.id === cfg.activeGroupId);
+    if (!g || (g.group_type !== 'casual' && g.group_type !== 'match_race')) return;
+    const myBoat = myBoats.find(b => b.id === cfg.activeBoatId);
+    const protesterName = myBoat ? myBoat.boat_name : (cfg.alias || 'Skipper');
+    const ruling = adjudicateProtestRrs(protesterName);
+    if (!ruling) return;
+    ruling.protester = protesterName;
+    ruling.groupType = g.group_type;
+    applyUmpireRulingLocally(ruling, g.group_type);
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'UMPIRE_RULING', ruling }));
+    }
+  }
+
   function syncParticipantsBtnVisibility() {
     const btn = document.getElementById('fh-btn-participants');
     if (!btn) return;
@@ -6736,6 +7032,10 @@ const FleetHub = (() => {
     if (aSelEl) aSelEl.value = groupId || '';
     saveCfg();
     peers = {};
+    window.UMPIRE_STATE.activePenalty = false;
+    window.UMPIRE_STATE.fleetPenalties = 0;
+    const uBan = document.getElementById('umpireRulingBanner');
+    if (uBan) uBan.className = 'umpire-banner';
     renderRoster();
     renderActiveGroupMeta();
     if (selG) {
@@ -6805,6 +7105,7 @@ const FleetHub = (() => {
   let lastSeriesLoadMs = 0;
   function renderActiveGroupMeta() {
     syncParticipantsBtnVisibility();
+    syncProtestButtonVisibility();
     if (Date.now() - lastSeriesLoadMs > 2500) {
       lastSeriesLoadMs = Date.now();
       if (typeof loadFleetSeriesScoreboard === 'function') loadFleetSeriesScoreboard();
@@ -6986,6 +7287,8 @@ const FleetHub = (() => {
           peers[msg.userId] = Object.assign({ updatedAt: Date.now() }, msg);
           renderRoster();
           if (typeof renderRegattaScoreboard === 'function') renderRegattaScoreboard();
+        } else if (msg.type === 'UMPIRE_RULING' && msg.ruling) {
+          applyUmpireRulingLocally(msg.ruling, msg.ruling.groupType || 'casual');
         } else if (msg.type === 'BOAT_LEFT' && msg.userId) {
           delete peers[msg.userId];
           renderRoster();
@@ -7471,7 +7774,7 @@ const FleetHub = (() => {
     saveHubUrl, setAuthTab, lookupHometown, register, activate, login, logout, deleteAccount, saveProfile, openForgotModal, closeForgotModal, submitForgotPassword, closeResetModal, submitResetPassword, openChangePassModal, closeChangePassModal, submitChangePassword,
     selectBoat, saveCurrentBoat, deleteCurrentBoat, addBoat, refreshAll,
     onRecurChange, onRecurPresetChange, onManageEventChange, openViewEventModal, openCreateModal, closeCreateModal, openParticipantsModal, closeParticipantsModal, deleteEditingEvent, onModalTypeChange, onModalModeChange, lookupModalPlace, submitCreateModal,
-    requestJoin, sendInvite, respondInvite, cancelInvite, selectActiveGroup, acceptEventConsent, declineEventConsent,
+    callProtest, updateMatchRacePenaltyTurn, requestJoin, sendInvite, respondInvite, cancelInvite, selectActiveGroup, acceptEventConsent, declineEventConsent,
     openSoundCheck, closeSoundCheck, testSpeakerChime, onSoundCheckMicChange, onSoundCheckGainChange, recordAndPlayEcho, toggleSync, toggleVoice, setMic, onPttDown, onPttUp, getPeerBoats, getActiveBoatColor, onBoatColorInput, getCourseGeometry, computePrestartAutoHeading, computeRegattaRaceAutoHeading, evaluateRrsGiveWayAllModes, evaluateRegattaProgress, loadFleetSeriesScoreboard, recordCurrentHeatResult, generateMatchRaceCup, activateMatchRaceHeat, advanceMatchRaceWinner, toggleRaceAudio, updateRaceClock
   };
 })();
