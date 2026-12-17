@@ -90,6 +90,20 @@ export function getOptimalPolarAngles(polarBins, windSpeedKts, twdDeg, driftSpdK
   };
 }
 
+export function solveBotHeadingForCog(desiredCogDeg, liveTwd, stwKts, heelDeg, kLee, driftSpd, driftDir) {
+  const vW = Math.max(0.65, Number(stwKts) || 2.0);
+  const dSpd = Number(driftSpd) || 0;
+  const dRad = (Number(driftDir) || 0) * Math.PI / 180;
+  const aimRad = desiredCogDeg * Math.PI / 180;
+  const vCross = dSpd * Math.sin(dRad - aimRad);
+  const sinCorr = Math.max(-0.85, Math.min(0.85, -vCross / vW));
+  const waterTrackDeg = (desiredCogDeg + (Math.asin(sinCorr) * 180 / Math.PI) + 360) % 360;
+  const relW = ((waterTrackDeg - liveTwd + 540) % 360) - 180;
+  const sideSign = relW >= 0 ? 1 : -1;
+  const leeMag = Math.min(25, (Number(kLee) || 0.12) * (Math.abs(Number(heelDeg) || 0) / (vW * vW)));
+  return (waterTrackDeg - sideSign * leeMag + 360) % 360;
+}
+
 export function stepAutoSailboat(bot, env) {
   const { wps, startTimeMs, durationMins, peers, nowMs = Date.now() } = env;
   const geo = getCourseGeometry(wps);
@@ -120,14 +134,14 @@ export function stepAutoSailboat(bot, env) {
     const out = (bx - geo.p1.x) * geo.startOutDir.x + (by - geo.p1.y) * geo.startOutDir.y;
     if (secToStart > 0 && along > 0.5 && out >= -8 && out <= 28 && !bot.ocs) {
       bot.ocs = true; rs.ocsCount = (rs.ocsCount || 0) + 1; bot.finalCommitted = false;
-    } else if (along < -10.0 && out >= -2 && out <= 22 && bot.ocs) {
+    } else if (along < -2.5 && out >= 1.5 && out <= 18.5 && bot.ocs) {
       bot.ocs = false; rs.prevSideSign = along;
     }
     if (rs.active && !rs.finished) {
       const elSec = Math.floor((nowMs - startTimeMs) / 1000);
       if (rs.legIndex === 0 || rs.legIndex === 5) {
-        const cStart = (!bot.ocs && rs.legIndex === 0 && rs.prevSideSign !== null && rs.prevSideSign < 0 && along >= 0 && out >= -2 && out <= 23);
-        const cFin = (rs.legIndex === 5 && rs.prevSideSign !== null && rs.prevSideSign > 0 && along <= 0 && out >= -2 && out <= 23);
+        const cStart = (!bot.ocs && rs.legIndex === 0 && rs.prevSideSign !== null && rs.prevSideSign < 0 && along >= 0 && out >= 1.5 && out <= 18.5);
+        const cFin = (rs.legIndex === 5 && rs.prevSideSign !== null && rs.prevSideSign > 0 && along <= 0 && out >= 1.5 && out <= 18.5);
         rs.prevSideSign = along;
         if (cStart) { rs.legIndex = 1; rs.prevSideSign = null; bot.activeWp = 1; }
         else if (cFin) { rs.finished = true; rs.finishTimeSec = elSec; }
@@ -136,8 +150,8 @@ export function stepAutoSailboat(bot, env) {
         if (rs.legIndex === 2) { mXY = geo.p3; bis = geo.bisWp3; }
         else if (rs.legIndex === 3) { mXY = geo.p1; bis = geo.bisWp1; }
         const dx = bx - mXY.x, dy = by - mXY.y, outB = dx * bis.x + dy * bis.y;
-        const sideB = dx * (bis.y * geo.outsideSign) + dy * (-bis.x * geo.outsideSign);
-        if (outB > 0 && outB < 80 && rs.prevSideSign !== null && rs.prevSideSign < 0 && sideB >= 0) {
+        const sideB = dx * (-bis.y * geo.outsideSign) + dy * (bis.x * geo.outsideSign);
+        if (outB >= 3.0 && outB < 80 && rs.prevSideSign !== null && rs.prevSideSign < 0 && sideB >= 0) {
           rs.legIndex += 1; rs.prevSideSign = null; rs.roundingStage2 = false;
           bot.activeWp = REGATTA_SEQUENCE[rs.legIndex]?.wpIdx ?? 0;
         } else { rs.prevSideSign = sideB; }
@@ -170,28 +184,68 @@ export function stepAutoSailboat(bot, env) {
         forceDownwindTurn = true;
         tx = (along > -4 && out < 26) ? (geo.p1.x + geo.startOutDir.x * 32 + geo.u12.x * Math.max(2, along)) : (geo.p1.x + geo.startOutDir.x * 16 - geo.u12.x * 24);
         ty = (along > -4 && out < 26) ? (geo.p1.y + geo.startOutDir.y * 32 + geo.u12.y * Math.max(2, along)) : (geo.p1.y + geo.startOutDir.y * 16 - geo.u12.y * 24);
-      } else if (bot.finalCommitted || (secToStart <= burnSec && along <= -5.0)) {
+      } else if (along > 1.0 && rs.legIndex === 0) {
+        bot.finalCommitted = false; forceDownwindTurn = true; tx = geo.p1.x + geo.startOutDir.x * 10 - geo.u12.x * 18; ty = geo.p1.y + geo.startOutDir.y * 10 - geo.u12.y * 18;
+      } else if (bot.finalCommitted || (secToStart <= 0 && !bot.ocs) || (secToStart <= burnSec && along <= -5.0)) {
         bot.finalCommitted = true; isFinal = true; tx = aimX + geo.u12.x * 22; ty = aimY + geo.u12.y * 22;
       } else if (along > -26.0) {
         forceDownwindTurn = true; tx = geo.p1.x + geo.startOutDir.x * setupOut - geo.u12.x * 58; ty = geo.p1.y + geo.startOutDir.y * setupOut - geo.u12.y * 58;
       } else {
         forceDownwindTurn = true; tx = geo.p1.x + geo.startOutDir.x * setupOut - geo.u12.x * 44; ty = geo.p1.y + geo.startOutDir.y * setupOut - geo.u12.y * 44;
       }
-      desiredHdg = (Math.atan2(tx - bx, ty - by) * 180 / Math.PI + 360) % 360;
-      const relT = ((desiredHdg - liveTwd + 540) % 360) - 180;
-      if (isFinal && Math.abs(relT) < beatAngle + 5) desiredHdg = bot.finalTack === 1 ? stbdH : portH;
+      const rawBrg = (Math.atan2(tx - bx, ty - by) * 180 / Math.PI + 360) % 360;
+      desiredHdg = solveBotHeadingForCog(rawBrg, liveTwd, bot.stw || 2.0, bot.heel || 0, kLee, dSpd, dHdg);
+      const relT = ((rawBrg - liveTwd + 540) % 360) - 180;
+      if (isFinal && Math.abs(relT) < beatAngle + 5) {
+        const portLat = Math.sin(portH * Math.PI / 180) * geo.startOutDir.x + Math.cos(portH * Math.PI / 180) * geo.startOutDir.y;
+        const curH = bot.finalTack === 1 ? stbdH : portH;
+        const curLat = bot.finalTack === 1 ? stbdLat : portLat;
+        const curCross = Math.abs(Math.sin(curH * Math.PI / 180) * geo.u12.x + Math.cos(curH * Math.PI / 180) * geo.u12.y);
+        const timeToCross = Math.abs(along) / Math.max(0.25, curCross);
+        const projectedOut = out + curLat * timeToCross;
+        const nearLine = Math.abs(along) < 30.0;
+        const nowB = Date.now();
+        if ((nowB - (bot.lastFinalTackMs || 0)) > 4500 &&
+            ((out > 14.5 && curLat > 0) || (out < 5.5 && curLat < 0) ||
+             (nearLine && ((projectedOut > 16.5 && curLat > 0) || (projectedOut < 3.5 && curLat < 0))))) {
+          bot.finalTack = bot.finalTack === 1 ? -1 : 1;
+          bot.lastFinalTackMs = nowB;
+        }
+        desiredHdg = bot.finalTack === 1 ? stbdH : portH;
+      }
       else if (Math.abs(relT) < beatAngle + 4) desiredHdg = bot.lastTackSide === 1 ? stbdH : portH;
     } else if (rs.active && !rs.finished && rs.legIndex >= 1) {
-      let aimX = geo.p1.x + geo.startOutDir.x * 10 - geo.u12.x * 10, aimY = geo.p1.y + geo.startOutDir.y * 10 - geo.u12.y * 10;
+      const safeOut = Math.max(4.5, Math.min(15.5, out));
+      let aimX = geo.p1.x + geo.startOutDir.x * safeOut - geo.u12.x * 8, aimY = geo.p1.y + geo.startOutDir.y * safeOut - geo.u12.y * 8;
       if (rs.legIndex < 5) {
-        let mXY = geo.p2, bis = geo.bisWp2, uOut = geo.u23;
-        if (rs.legIndex === 2) { mXY = geo.p3; bis = geo.bisWp3; uOut = geo.u31; }
-        else if (rs.legIndex === 3) { mXY = geo.p1; bis = geo.bisWp1; uOut = geo.u12; }
-        const outNow = (bx - mXY.x) * bis.x + (by - mXY.y) * bis.y;
-        if (rs.roundingLeg !== rs.legIndex) { rs.roundingLeg = rs.legIndex; rs.roundingStage2 = false; }
-        if (!rs.roundingStage2 && outNow >= 8.0) rs.roundingStage2 = true;
-        aimX = rs.roundingStage2 ? (mXY.x + bis.x * 12 + uOut.x * 16) : (mXY.x + bis.x * 15);
-        aimY = rs.roundingStage2 ? (mXY.y + bis.y * 12 + uOut.y * 16) : (mXY.y + bis.y * 15);
+        let mXY = geo.p2, bis = geo.bisWp2, uIn = geo.u12, uOut = geo.u23;
+        if (rs.legIndex === 2) { mXY = geo.p3; bis = geo.bisWp3; uIn = geo.u23; uOut = geo.u31; }
+        else if (rs.legIndex === 3) { mXY = geo.p1; bis = geo.bisWp1; uIn = geo.u31; uOut = geo.u12; }
+        const dxM = bx - mXY.x, dyM = by - mXY.y;
+        const alongIn = dxM * uIn.x + dyM * uIn.y;
+        const outBis = dxM * bis.x + dyM * bis.y;
+        const gnxM = -bis.y * geo.outsideSign, gnyM = bis.x * geo.outsideSign;
+        const sideBis = dxM * gnxM + dyM * gnyM;
+        const rDist = Math.hypot(dxM, dyM);
+        if (sideBis > 2.5) {
+          aimX = mXY.x + bis.x * 7.5 - uIn.x * 6.0;
+          aimY = mXY.y + bis.y * 7.5 - uIn.y * 6.0;
+        } else if (alongIn < -2.0 || (sideBis > 0 && outBis < 3.5)) {
+          aimX = mXY.x + bis.x * 7.5 - uIn.x * 4.5;
+          aimY = mXY.y + bis.y * 7.5 - uIn.y * 4.5;
+        } else if (sideBis < 1.5) {
+          aimX = mXY.x + bis.x * 7.5 + gnxM * 2.5;
+          aimY = mXY.y + bis.y * 7.5 + gnyM * 2.5;
+        } else {
+          aimX = mXY.x + bis.x * 6.5 + uOut.x * 14.0;
+          aimY = mXY.y + bis.y * 6.5 + uOut.y * 14.0;
+        }
+        if (rDist > 0.1 && rDist < 4.5) {
+          const rx = dxM / rDist, ry = dyM / rDist;
+          const tx = -ry * geo.outsideSign, ty = rx * geo.outsideSign;
+          aimX = mXY.x + rx * 5.5 + tx * 4.0;
+          aimY = mXY.y + ry * 5.5 + ty * 4.0;
+        }
       }
       const bAim = (Math.atan2(aimX - bx, aimY - by) * 180 / Math.PI + 360) % 360;
       const relW = ((bAim - liveTwd + 540) % 360) - 180;
@@ -200,23 +254,33 @@ export function stepAutoSailboat(bot, env) {
         else if (bot.lastTackSide === -1 && relW > beatAngle * 0.96) bot.lastTackSide = 1;
         desiredHdg = (liveTwd + bot.lastTackSide * beatAngle + 360) % 360;
       } else if (Math.abs(relW) > gybeAngle) {
-        if (bot.lastTackSide === 1 && relW < -gybeAngle) bot.lastTackSide = -1;
-        else if (bot.lastTackSide === -1 && relW > gybeAngle) bot.lastTackSide = 1;
+        const nowG = Date.now();
+        if ((nowG - (bot.lastGybeMs || 0)) > 6000) {
+          if (bot.lastTackSide === 1 && relW < 0 && relW > -gybeAngle) { bot.lastTackSide = -1; bot.lastGybeMs = nowG; }
+          else if (bot.lastTackSide === -1 && relW > 0 && relW < gybeAngle) { bot.lastTackSide = 1; bot.lastGybeMs = nowG; }
+        }
         desiredHdg = (liveTwd + bot.lastTackSide * gybeAngle + 360) % 360;
-      } else { bot.lastTackSide = relW >= 0 ? 1 : -1; desiredHdg = bAim; }
+      } else {
+        bot.lastTackSide = relW >= 0 ? 1 : -1;
+        desiredHdg = solveBotHeadingForCog(bAim, liveTwd, bot.stw || 2.0, bot.heel || 0, kLee, dSpd, dHdg);
+      }
     }
-    const iStbd = (((desiredHdg - liveTwd + 540) % 360) - 180) >= 0;
+    const iStbd = (((desiredHdg - liveTwd + 540) % 360) - 180) <= 0;
     for (const p of (peers || [])) {
       if (!p.lat || !p.lon || p.id === bot.id) continue;
       const px = (p.lon - geo.wp1.lon) * geo.mLon, py = (p.lat - geo.wp1.lat) * geo.mLat;
       const dM = Math.hypot(px - bx, py - by);
-      if (dM > 18 || dM < 0.4) continue;
+      if (dM > 4.5 || dM < 0.3) continue;
       const bP = (Math.atan2(px - bx, py - by) * 180 / Math.PI + 360) % 360;
       const rP = Math.abs(((bP - desiredHdg + 540) % 360) - 180);
       if (rP > 110) continue;
-      const pStbd = ((((p.hdg || 0) - liveTwd + 540) % 360) - 180) >= 0;
+      const myRel = ((desiredHdg - liveTwd + 540) % 360) - 180;
+      const pStbd = ((((p.hdg || 0) - liveTwd + 540) % 360) - 180) <= 0;
       const wX = Math.sin(liveTwd * Math.PI / 180), wY = Math.cos(liveTwd * Math.PI / 180);
-      if (bot.ocs || (!iStbd && pStbd) || (iStbd === pStbd && ((bx * wX + by * wY) > (px * wX + py * wY) || rP < 38))) {
+      const isOppOrOcs = bot.ocs || (!iStbd && pStbd);
+      const isTacking = Math.abs(myRel) < 22 && Math.abs(myRel) > 2;
+      const isSameGiveWay = (iStbd === pStbd) && ((bx * wX + by * wY) > (px * wX + py * wY) || rP < 38);
+      if ((isOppOrOcs && dM <= 4.5) || ((isTacking || isSameGiveWay) && dM <= 3.5)) {
         desiredHdg = (bP + 165) % 360;
         const evR = ((desiredHdg - liveTwd + 540) % 360) - 180;
         if (Math.abs(evR) < beatAngle) desiredHdg = (liveTwd + (evR >= 0 ? beatAngle : -beatAngle) + 360) % 360;
@@ -233,7 +297,7 @@ export function stepAutoSailboat(bot, env) {
       if (bot.lastTackSide === 1 && relW < -portGybeG) bot.lastTackSide = -1;
       else if (bot.lastTackSide === -1 && relW > stbdGybeG) bot.lastTackSide = 1;
       desiredHdg = (liveTwd + bot.lastTackSide * gybeAngle + 360) % 360;
-    } else { bot.lastTackSide = relW >= 0 ? 1 : -1; desiredHdg = nav.brg; }
+    } else { bot.lastTackSide = relW >= 0 ? 1 : -1; desiredHdg = (nav.brg - groundOffset(nav.brg, liveTwd, bot.heel || 0, bot.stw || 2.0, driftSpd, driftDir, leewayK) + 360) % 360; }
   }
 
   bot.targetHdg = desiredHdg;

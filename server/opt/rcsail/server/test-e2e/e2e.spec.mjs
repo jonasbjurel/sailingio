@@ -632,20 +632,21 @@ async function cleanup() {
         const tNow = Date.now() / 1000;
         const curLiveTwd = (sim.twd + Math.sin(tNow * 0.18) * 5 + 360) % 360;
         const opt = getOptimalPolarAngles(sim.tws, curLiveTwd, 0, 90, sim.stw);
-        const upBrgRad = ((curLiveTwd + opt.portTackBeatGround * 0.98) % 360) * Math.PI / 180;
+        const upBrgRad = ((curLiveTwd + opt.portTackBeatGround * 0.992) % 360) * Math.PI / 180;
         const mLat = 111320, mLon = 111320 * Math.cos(sim.lat * Math.PI / 180);
 
         // 1) Upwind Tack across wind
         sim.lastManeuverCallMs = 0;
+        sim.freePrevSideBis = undefined;
         sim.activeWp = 0;
         sim.settings.wp[0] = {
-          lat: sim.lat + (Math.cos(upBrgRad) * 400) / mLat,
-          lon: sim.lon + (Math.sin(upBrgRad) * 400) / mLon
+          lat: sim.lat + (Math.cos(upBrgRad) * 1000) / mLat,
+          lon: sim.lon + (Math.sin(upBrgRad) * 1000) / mLon
         };
         sim.hdg = (curLiveTwd - opt.beatAngle + 360) % 360;
         sim.targetHdg = sim.hdg;
         sim.lastTackSide = -1;
-        sim.prevPhysicalWindSide = 1;
+        sim.prevPhysicalWindSide = -1;
 
         for (let i = 0; i < 60; i++) {
           const st = stepPhysics();
@@ -663,10 +664,11 @@ async function cleanup() {
           lat: sim.lat + (Math.cos(dnBrgRad) * 400) / mLat,
           lon: sim.lon + (Math.sin(dnBrgRad) * 400) / mLon
         };
+        sim.freePrevSideBis = undefined;
         sim.hdg = (curLiveTwd + opt.gybeAngle + 360) % 360;
         sim.targetHdg = sim.hdg;
         sim.lastTackSide = 1;
-        sim.prevPhysicalWindSide = -1;
+        sim.prevPhysicalWindSide = 1;
 
         for (let i = 0; i < 60; i++) {
           const st = stepPhysics();
@@ -783,9 +785,9 @@ async function cleanup() {
           { lat: baseLat + 0.002, lon: baseLon },
           { lat: baseLat + 0.001, lon: baseLon + 0.002 }
         ];
-        return window.FleetHub.evaluateRrsGiveWayAllModes(baseLat, baseLon, 318, 0, 42, [{
+        return window.FleetHub.evaluateRrsGiveWayAllModes(baseLat, baseLon, 42, 0, 42, [{
           userId: 'rrs-peer-1', boatName: 'StbdRival', alias: 'Rival',
-          lat: baseLat + 0.00008, lon: baseLon - 0.00012, hdg: 42, sog: 2.5
+          lat: baseLat + 0.000035, lon: baseLon + 0.00005, hdg: 318, sog: 2.5
         }]);
       });
 
@@ -911,8 +913,8 @@ async function cleanup() {
           };
 
           const roundMark = (mXY, bis, sec) => {
-            const gnx = bis.y * geo.outsideSign;
-            const gny = -bis.x * geo.outsideSign;
+            const gnx = -bis.y * geo.outsideSign;
+            const gny = bis.x * geo.outsideSign;
             stepXY(mXY.x + bis.x * 12 - gnx * 10, mXY.y + bis.y * 12 - gny * 10, sec);
             stepXY(mXY.x + bis.x * 12 + gnx * 10, mXY.y + bis.y * 12 + gny * 10, sec + 1);
           };
@@ -951,12 +953,34 @@ async function cleanup() {
           { name: 'WP3', lat: 59.2406, lon: 18.2988 }
         ]);
 
-        return { ok: true, cw, ccw };
+        // Case C: Verify < 3.0m mark pass is rejected, while AUTO mode aims >= 3.0m outside
+        const geoC = fh.getCourseGeometry();
+        rs.active = true; rs.legIndex = 1; rs.finished = false; rs.prevSideSign = null; rs.roundingLeg = 0; rs.roundingStage2 = false;
+        const gnxC = -geoC.bisWp2.y * geoC.outsideSign, gnyC = geoC.bisWp2.x * geoC.outsideSign;
+        const stepC = (x, y, sec) => {
+          const lat = geoC.wp1.lat + y / geoC.mLat, lon = geoC.wp1.lon + x / geoC.mLon;
+          fh.evaluateRegattaProgress(lat, lon, sec);
+        };
+        // Pass only 1.5m outside WP2 -> must NOT advance legIndex
+        stepC(geoC.p2.x + geoC.bisWp2.x * 1.5 - gnxC * 8, geoC.p2.y + geoC.bisWp2.y * 1.5 - gnyC * 8, 60);
+        stepC(geoC.p2.x + geoC.bisWp2.x * 1.5 + gnxC * 8, geoC.p2.y + geoC.bisWp2.y * 1.5 + gnyC * 8, 61);
+        const rejectedClosePass = (rs.legIndex === 1);
+
+        // Verify AUTO mode heading aims outside WP2 rather than straight at WP2 center
+        const appLat = geoC.wp1.lat + (geoC.p2.y - geoC.u12.y * 15) / geoC.mLat;
+        const appLon = geoC.wp1.lon + (geoC.p2.x - geoC.u12.x * 15) / geoC.mLon;
+        const autoCmd = fh.computeRegattaRaceAutoHeading(appLat, appLon, 180, 10, 42, 145, 1);
+        const directBrg = Math.atan2(geoC.p2.x - (geoC.p2.x - geoC.u12.x * 15), geoC.p2.y - (geoC.p2.y - geoC.u12.y * 15)) * 180 / Math.PI;
+        const aimsOutside = Boolean(autoCmd && Math.abs(((autoCmd.hdg - directBrg + 540) % 360) - 180) > 10);
+
+        return { ok: true, cw, ccw, rejectedClosePass, aimsOutside };
       });
 
       assert(prog.ok, prog.reason || 'Progression check failed');
       assert(prog.cw.outsideSign === -1 && prog.cw.finished === true, `Clockwise course failed: ${JSON.stringify(prog.cw)}`);
       assert(prog.ccw.outsideSign === 1 && prog.ccw.finished === true, `Anti-clockwise course failed: ${JSON.stringify(prog.ccw)}`);
+      assert(prog.rejectedClosePass === true, 'Close mark pass (< 3.0m) was not rejected');
+      assert(prog.aimsOutside === true, 'AUTO mode did not steer >= 3.0m outside mark');
     });
 
     await test('21. Instructor Broadcast Audio Permissions (Owner Can Publish, Member Listen-Only)', async () => {
@@ -1214,6 +1238,7 @@ async function cleanup() {
       await alpha.page.click('#fh-create-modal button[onclick*="submitCreateModal"]');
       await alpha.page.waitForTimeout(700);
       const flId = psql(`SELECT id FROM sailing_groups WHERE name = '${flName}' LIMIT 1;`);
+      psql(`UPDATE sailing_groups SET start_time = NOW() - INTERVAL '1 minute' WHERE id = '${flId}';`);
       psql(`INSERT INTO group_members (group_id, user_id, role, active_boat_id) VALUES ('${flId}', '${bravo.userId}', 'member', '${bravo.boatId}') ON CONFLICT DO NOTHING;`);
 
       for (const cli of [alpha, bravo]) {
@@ -1226,17 +1251,23 @@ async function cleanup() {
         await cli.page.waitForFunction(() => document.querySelector('#fh-ws-txt')?.innerText === 'WS: Live', null, { timeout: 5000 });
       }
 
-      await alpha.page.evaluate(() => {
+      await alpha.page.evaluate(async () => {
         if (typeof setMode === 'function') setMode(1);
-        window.DEMO_SIM.twd = 0; window.DEMO_SIM.hdg = 315; window.DEMO_SIM.targetHdg = 315;
-        window.DEMO_SIM.lat = 59.240000; window.DEMO_SIM.lon = 18.300000;
+        if (typeof setDriftSpeed === 'function') setDriftSpeed(0);
+        window.DEMO_SIM.twd = 315; window.DEMO_SIM.hdg = 270; window.DEMO_SIM.targetHdg = 270;
+        window.DEMO_SIM.lat = 59.286600; window.DEMO_SIM.lon = 18.928400;
+        if (typeof tickLoop === 'function') await tickLoop();
+        if (window.FleetHub?.pushLocalTelemetry) window.FleetHub.pushLocalTelemetry();
       });
-      await bravo.page.evaluate(() => {
+      await bravo.page.evaluate(async () => {
         if (typeof setMode === 'function') setMode(1);
-        window.DEMO_SIM.twd = 0; window.DEMO_SIM.hdg = 45; window.DEMO_SIM.targetHdg = 45;
-        window.DEMO_SIM.lat = 59.240018; window.DEMO_SIM.lon = 18.300000;
+        if (typeof setDriftSpeed === 'function') setDriftSpeed(0);
+        window.DEMO_SIM.twd = 315; window.DEMO_SIM.hdg = 0; window.DEMO_SIM.targetHdg = 0;
+        window.DEMO_SIM.lat = 59.286618; window.DEMO_SIM.lon = 18.928400;
+        if (typeof tickLoop === 'function') await tickLoop();
+        if (window.FleetHub?.pushLocalTelemetry) window.FleetHub.pushLocalTelemetry();
       });
-      await alpha.page.waitForTimeout(900);
+      await alpha.page.waitForTimeout(1400);
 
       await alpha.page.click('#tab-waypoints');
       assert(await alpha.page.locator('#wpProtestBtn').isVisible(), 'Protest button visible in Fleet Race');
@@ -1265,6 +1296,69 @@ async function cleanup() {
       await alpha.page.selectOption('#fh-active-select', '');
       await bravo.page.click('#tab-fleet');
       await bravo.page.selectOption('#fh-active-select', '');
+    });
+
+    await test('27. Save Course Waypoint Persistence Across Browser Reload & Active Event Sync', async () => {
+      const wpEventName = `E2E_SaveCourse_${RUN_ID}`;
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.click('button:has-text("+ Create Event...")');
+      await alpha.page.waitForSelector('#fh-create-modal.open', { timeout: 4000 });
+      await alpha.page.fill('#fhm-name', wpEventName);
+      await alpha.page.selectOption('#fhm-group-type', 'casual');
+      await alpha.page.selectOption('#fhm-mode', 'sim');
+      await alpha.page.click('#fh-create-modal button[onclick*="submitCreateModal"]');
+      await alpha.page.waitForSelector('#fh-create-modal.open', { state: 'hidden', timeout: 5000 });
+
+      const evId = psql(`SELECT id FROM sailing_groups WHERE name = '${wpEventName}' LIMIT 1;`);
+      assert(evId.length > 0, 'Created event for Save Course test');
+
+      await alpha.page.selectOption('#fh-active-select', evId);
+      await alpha.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
+      await alpha.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
+      await alpha.page.click('#tab-waypoints');
+
+      const customWps = [
+        { lat: 59.251111, lon: 18.312222 },
+        { lat: 59.253333, lon: 18.314444 },
+        { lat: 59.252222, lon: 18.316666 }
+      ];
+
+      await alpha.page.evaluate((wps) => {
+        for (let i = 0; i < 3; i++) {
+          setWaypointCoord(i, wps[i].lat, wps[i].lon, false);
+        }
+      }, customWps);
+
+      await alpha.page.click('button:has-text("Save Course")');
+      await alpha.page.waitForTimeout(600);
+
+      // 1) Verify PostgreSQL event row persisted the updated waypoints
+      const dbWpsRaw = psql(`SELECT waypoints::text FROM sailing_groups WHERE id = '${evId}';`);
+      const dbWps = JSON.parse(dbWpsRaw);
+      assert(Math.abs(Number(dbWps[0].lat) - customWps[0].lat) < 1e-5 &&
+             Math.abs(Number(dbWps[1].lon) - customWps[1].lon) < 1e-5 &&
+             Math.abs(Number(dbWps[2].lat) - customWps[2].lat) < 1e-5,
+             `Event waypoints not saved to PostgreSQL: ${dbWpsRaw}`);
+
+      // 2) Reload the browser and verify waypoints persist both locally and after re-selecting the event
+      await alpha.page.reload({ waitUntil: 'networkidle' });
+      await alpha.page.waitForTimeout(500);
+      const afterReloadLocal = await alpha.page.evaluate(() => getWaypoints());
+      assert(Math.abs(afterReloadLocal[0].lat - customWps[0].lat) < 1e-5 &&
+             Math.abs(afterReloadLocal[2].lon - customWps[2].lon) < 1e-5,
+             `Local saved waypoints did not persist across reload: ${JSON.stringify(afterReloadLocal)}`);
+
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.selectOption('#fh-active-select', evId);
+      await alpha.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
+      await alpha.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
+      await alpha.page.waitForTimeout(400);
+      const afterSelectEvent = await alpha.page.evaluate(() => getWaypoints());
+      assert(Math.abs(afterSelectEvent[1].lat - customWps[1].lat) < 1e-5 &&
+             Math.abs(afterSelectEvent[1].lon - customWps[1].lon) < 1e-5,
+             `Event waypoints did not apply when selecting event after reload: ${JSON.stringify(afterSelectEvent)}`);
+
+      await alpha.page.selectOption('#fh-active-select', '');
     });
   } finally {
     await browser.close();
