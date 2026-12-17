@@ -1066,7 +1066,8 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
         <button class="fh-btn danger" style="padding:4px 10px;" onclick="FleetHub.closeCreateModal()">Close</button>
       </div>
 
-      <label class="fh-field-lbl">Event Name &amp; Format</label>
+      <div class="fh-box-panel">
+        <label class="fh-field-lbl" style="margin-top:0;">1. Event Name &amp; Format</label>
       <div class="fh-row">
         <input id="fhm-name" class="fh-input" placeholder="e.g. Sunday IOM Club Cup" />
         <select id="fhm-group-type" class="fh-input" style="max-width:140px;" onchange="FleetHub.onModalTypeChange()">
@@ -1112,8 +1113,10 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
         </div>
       </div>
 
-      <!-- 1) SIMULATED / REAL WORLD EVENT -->
-      <label class="fh-field-lbl">1. Event Environment</label>
+      </div>
+
+      <div class="fh-box-panel">
+        <label class="fh-field-lbl" style="margin-top:0;">2. Event Environment</label>
       <div class="fh-row">
         <select id="fhm-mode" class="fh-input" onchange="FleetHub.onModalModeChange()">
           <option value="real">Real-World Event</option>
@@ -1133,9 +1136,10 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
         </label>
       </div>
 
-      <!-- 2) PLACE OF EVENT + MINI MAP (REAL-WORLD ONLY) -->
+      </div>
+
       <div id="fhm-real-box" class="fh-box-panel">
-        <label class="fh-field-lbl" style="margin-top:0;">2. Place of Event (Real-World)</label>
+        <label class="fh-field-lbl" style="margin-top:0;">3. Place of Event (Real-World)</label>
         <div class="fh-row">
           <input id="fhm-place" class="fh-input" placeholder="e.g. Brevik Harbour, Tyreso" />
           <button class="fh-btn sec" type="button" onclick="FleetHub.lookupModalPlace()">Locate</button>
@@ -1143,8 +1147,20 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
         <div id="fhm-place-geo" class="fh-muted" style="margin-top:4px;">Event position: not set</div>
         <div id="fhm-mini-map" class="fh-mini-map"></div>
       </div>
-      <!-- 3) CALENDAR DATE & TIME + 4) DURATION -->
-      <label class="fh-field-lbl">3. Event Date (Calendar) &amp; Local Time &nbsp;|&nbsp; 4. Duration (Mins)</label>
+
+      <!-- 4) EVENT COURSE WAYPOINTS -->
+      <div id="fhm-wp-box" class="fh-box-panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <label class="fh-field-lbl" style="margin:0;">4. Event Course Waypoints</label>
+          <button id="fhm-copy-wp-btn" class="fh-btn sec" type="button" style="padding:4px 10px;" onclick="FleetHub.copyWaypointsToModal()">Copy waypoints</button>
+        </div>
+        <div class="fh-row" style="margin-top:6px;"><span class="fh-muted" style="min-width:34px;font-weight:700;color:var(--cyan);">WP1</span><input id="fhm-wp0-lat" class="fh-input" type="number" step="0.000001" oninput="FleetHub.onModalWpInput()" /><input id="fhm-wp0-lon" class="fh-input" type="number" step="0.000001" oninput="FleetHub.onModalWpInput()" /></div>
+        <div class="fh-row" style="margin-top:6px;"><span class="fh-muted" style="min-width:34px;font-weight:700;color:var(--cyan);">WP2</span><input id="fhm-wp1-lat" class="fh-input" type="number" step="0.000001" oninput="FleetHub.onModalWpInput()" /><input id="fhm-wp1-lon" class="fh-input" type="number" step="0.000001" oninput="FleetHub.onModalWpInput()" /></div>
+        <div class="fh-row" style="margin-top:6px;"><span class="fh-muted" style="min-width:34px;font-weight:700;color:var(--cyan);">WP3</span><input id="fhm-wp2-lat" class="fh-input" type="number" step="0.000001" oninput="FleetHub.onModalWpInput()" /><input id="fhm-wp2-lon" class="fh-input" type="number" step="0.000001" oninput="FleetHub.onModalWpInput()" /></div>
+      </div>
+
+      <div class="fh-box-panel">
+        <label class="fh-field-lbl" style="margin-top:0;">5. Event Date, Local Time &amp; Duration (Mins)</label>
       <div class="fh-row">
         <input id="fhm-date" class="fh-input" type="date" />
         <input id="fhm-time" class="fh-input" type="time" value="11:00" style="max-width:110px;" />
@@ -1181,9 +1197,10 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
         </div>
       </div>
 
-      <!-- 5) WIND & SEA CURRENT (SIMULATED ONLY) -->
-      <div id="fhm-wind-box" style="display:none;">
-        <label class="fh-field-lbl">5. Wind Direction &nbsp;|&nbsp; 6. Mean Wind &amp; Max Gust (kts)</label>
+      </div>
+
+      <div id="fhm-wind-box" class="fh-box-panel" style="display:none;">
+        <label class="fh-field-lbl" style="margin-top:0;">6. Wind Direction, Mean Wind &amp; Max Gust (kts)</label>
         <div class="fh-row">
           <select id="fhm-wind-align" class="fh-input" onchange="document.getElementById('fhm-twd').disabled=(this.value==='wp1_wp2')">
             <option value="fixed">Fixed Compass Bearing (0-360&deg;)</option>
@@ -1198,15 +1215,15 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
       </div>
 
       <div id="fhm-current-box" class="fh-box-panel" style="display:none;">
-        <label class="fh-field-lbl" style="margin-top:0;">Sea Current (Synced From Server to All Boats)</label>
+        <label class="fh-field-lbl" style="margin-top:0;">6b. Sea Current (Synced From Server to All Boats)</label>
         <div class="fh-row">
           <input id="fhm-drift-spd" class="fh-input" type="number" step="0.1" min="0" max="10" value="0.5" placeholder="Current Speed (kt)" />
           <input id="fhm-drift-hdg" class="fh-input" type="number" min="0" max="360" value="90" placeholder="Current Heading (0-360)" />
         </div>
       </div>
 
-      <!-- 7) TELEMETRY DATA EXPOSED ACROSS BOATS -->
-      <label class="fh-field-lbl">7. Telemetry Data Exposed Across Boats</label>
+      <div class="fh-box-panel">
+        <label class="fh-field-lbl" style="margin-top:0;">7. Telemetry Data Exposed Across Boats</label>
       <div class="fh-chk-grid">
         <label class="fh-chk-item locked"><input type="checkbox" checked disabled /> Position (GPS)</label>
         <label class="fh-chk-item locked"><input type="checkbox" checked disabled /> Course (COG)</label>
@@ -1222,8 +1239,10 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
         <label class="fh-chk-item"><input type="checkbox" id="fhm-t-rudder" /> Rudder Position</label>
       </div>
 
-      <!-- 8) VOICE SERVICE DROPDOWN -->
-      <label class="fh-field-lbl">8. Voice Service Mode</label>
+      </div>
+
+      <div class="fh-box-panel">
+        <label class="fh-field-lbl" style="margin-top:0;">8. Voice Service Mode</label>
       <div class="fh-row">
         <select id="fhm-audio" class="fh-input">
           <option value="ptt_only">VHF Push-To-Talk (PTT Only)</option>
@@ -1232,10 +1251,16 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
           <option value="off">Disabled (No Voice)</option>
         </select>
       </div>
-      <label class="fh-field-lbl">9. Sail Mode</label>
+      </div>
+
+      <div class="fh-box-panel">
+        <label class="fh-field-lbl" style="margin-top:0;">9. Sail Mode</label>
       <div class="fh-row"><select id="fhm-sail-mode" class="fh-input"><option value="auto">Auto (All Modes Allowed)</option><option value="heading">Heading (Heading &amp; Manual Allowed)</option><option value="manual">Manual (Manual Only)</option></select></div>
-      <div id="fhm-bots-box">
-        <label class="fh-field-lbl">10. Sailing Bots (Fleet Race Only, Always Auto Mode)</label>
+
+      </div>
+
+      <div id="fhm-bots-box" class="fh-box-panel">
+        <label class="fh-field-lbl" style="margin-top:0;">10. Sailing Bots (Fleet Race Only, Always Auto Mode)</label>
         <div class="fh-row"><select id="fhm-bot-count" class="fh-input"><option value="0" selected>0 Bots (Human Skippers Only)</option><option value="1">1 Bot</option><option value="2">2 Bots</option><option value="3">3 Bots</option><option value="4">4 Bots</option><option value="5">5 Bots</option></select></div>
       </div>
 
@@ -4122,6 +4147,39 @@ const FleetHub = (() => {
   let discoverGroupsCache = [];
   let editingGroupId = null;
   let viewingReadOnly = false;
+  let modalWaypoints = [];
+  let modalWaypointsCopied = false;
+
+  function renderModalWaypointsPreview() {
+    for (let i = 0; i < 3; i++) {
+      const w = (Array.isArray(modalWaypoints) && modalWaypoints[i]) ? modalWaypoints[i] : { lat: 0, lon: 0 };
+      const latEl = document.getElementById('fhm-wp' + i + '-lat');
+      const lonEl = document.getElementById('fhm-wp' + i + '-lon');
+      if (latEl) latEl.value = Number(w.lat || 0).toFixed(6);
+      if (lonEl) lonEl.value = Number(w.lon || 0).toFixed(6);
+    }
+  }
+
+  function readModalWaypointInputs() {
+    return [0, 1, 2].map(i => ({
+      lat: parseFloat(document.getElementById('fhm-wp' + i + '-lat')?.value) || 0,
+      lon: parseFloat(document.getElementById('fhm-wp' + i + '-lon')?.value) || 0
+    }));
+  }
+
+  function onModalWpInput() {
+    if (viewingReadOnly) return;
+    modalWaypoints = readModalWaypointInputs();
+    modalWaypointsCopied = true;
+  }
+
+  function copyWaypointsToModal() {
+    if (viewingReadOnly) return;
+    modalWaypoints = (typeof getWaypoints === "function") ? getWaypoints().map(w => ({ lat: Number(w.lat), lon: Number(w.lon) })) : [];
+    modalWaypointsCopied = true;
+    renderModalWaypointsPreview();
+    if (typeof showToast === "function") showToast("Copied current waypoints from Waypoints tab");
+  }
   let miniMap = null;
   let miniMarker = null;
   let myBoats = [];
@@ -6416,6 +6474,8 @@ const FleetHub = (() => {
     m.querySelectorAll('input, select, textarea').forEach(el => { el.disabled = viewingReadOnly; });
     const subBtn = document.getElementById('fhm-submit-btn');
     if (subBtn) subBtn.style.display = viewingReadOnly ? 'none' : 'inline-block';
+    const copyWpBtn = document.getElementById("fhm-copy-wp-btn");
+    if (copyWpBtn) copyWpBtn.style.display = viewingReadOnly ? "none" : "inline-block";
     const locBtn = m.querySelector('button[onclick*="lookupModalPlace"]');
     if (locBtn) locBtn.style.display = viewingReadOnly ? 'none' : 'inline-block';
     if (miniMarker && miniMarker.dragging) {
@@ -6503,6 +6563,13 @@ const FleetHub = (() => {
     document.getElementById('fhm-mr-ump-user').value = mr.umpire_username || '';
     document.getElementById('fhm-mr-ump-user').style.display = (mr.umpire_mode === 'user') ? 'block' : 'none';
 
+    modalWaypointsCopied = false;
+    if (existing && Array.isArray(existing.waypoints) && existing.waypoints.length >= 3) {
+      modalWaypoints = existing.waypoints.slice(0, 3).map(w => ({ lat: Number(w.lat), lon: Number(w.lon) }));
+    } else {
+      modalWaypoints = (typeof getWaypoints === "function") ? getWaypoints().map(w => ({ lat: Number(w.lat), lon: Number(w.lon) })) : [];
+    }
+    renderModalWaypointsPreview();
     onModalTypeChange();
     onModalModeChange();
     setCreateModalReadOnly(isReadOnly);
@@ -7006,7 +7073,7 @@ const FleetHub = (() => {
         };
       }
 
-      const wps = (typeof getWaypoints === 'function') ? getWaypoints() : [];
+      const wps = readModalWaypointInputs();
       const bodyPayload = {
         name, description, groupType, mode, visibility, audioMode, sailMode, botCount,
         locationName,
@@ -7017,7 +7084,7 @@ const FleetHub = (() => {
           wind_align: windAlign, base_twd: baseTwd, base_tws: baseTws, max_gust_tws: maxGustTws,
           drift_speed: driftSpeed, drift_heading: driftHeading
         },
-        oneDesign, matchRaceCfg, waypoints: wps
+        oneDesign, matchRaceCfg, ...((!editingGroupId || modalWaypointsCopied) ? { waypoints: wps } : {})
       };
 
       if (!cfg.hubUrl || !cfg.token) {
@@ -7949,7 +8016,7 @@ const FleetHub = (() => {
   return {
     saveHubUrl, setAuthTab, lookupHometown, register, activate, login, logout, deleteAccount, saveProfile, openForgotModal, closeForgotModal, submitForgotPassword, closeResetModal, submitResetPassword, openChangePassModal, closeChangePassModal, submitChangePassword,
     selectBoat, saveCurrentBoat, deleteCurrentBoat, addBoat, refreshAll,
-    onRecurChange, onRecurPresetChange, onManageEventChange, openViewEventModal, openCreateModal, closeCreateModal, openParticipantsModal, closeParticipantsModal, deleteEditingEvent, onModalTypeChange, onModalModeChange, lookupModalPlace, submitCreateModal,
+    onRecurChange, onRecurPresetChange, onManageEventChange, openViewEventModal, openCreateModal, closeCreateModal, copyWaypointsToModal, onModalWpInput, openParticipantsModal, closeParticipantsModal, deleteEditingEvent, onModalTypeChange, onModalModeChange, lookupModalPlace, submitCreateModal,
     callProtest, updateMatchRacePenaltyTurn, pushLocalTelemetry, solveHeadingForCog, syncWaypointsToActiveEvent, requestJoin, sendInvite, respondInvite, cancelInvite, selectActiveGroup, acceptEventConsent, declineEventConsent,
     openSoundCheck, closeSoundCheck, testSpeakerChime, onSoundCheckMicChange, onSoundCheckGainChange, recordAndPlayEcho, toggleSync, toggleVoice, setMic, onPttDown, onPttUp, getPeerBoats, getActiveBoatColor, onBoatColorInput, getCourseGeometry, computePrestartAutoHeading, computeRegattaRaceAutoHeading, evaluateRrsGiveWayAllModes, evaluateRegattaProgress, loadFleetSeriesScoreboard, recordCurrentHeatResult, generateMatchRaceCup, activateMatchRaceHeat, advanceMatchRaceWinner, toggleRaceAudio, updateRaceClock
   };

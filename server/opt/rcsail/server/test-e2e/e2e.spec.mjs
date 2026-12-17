@@ -1360,6 +1360,109 @@ async function cleanup() {
 
       await alpha.page.selectOption('#fh-active-select', '');
     });
+
+    await test('28. Event Modal Waypoints: Default Create, Copy Waypoints on Edit, View Hidden & Participant/Bot Sync', async () => {
+      const evName = `E2E_ModalWp_${RUN_ID}`;
+      const initialWps = [
+        { lat: 59.261100, lon: 18.321100 },
+        { lat: 59.263300, lon: 18.323300 },
+        { lat: 59.262200, lon: 18.325500 }
+      ];
+
+      // 1) Set waypoints on Waypoints tab and create event WITHOUT pressing "Copy waypoints"
+      await alpha.page.evaluate((wps) => {
+        for (let i = 0; i < 3; i++) setWaypointCoord(i, wps[i].lat, wps[i].lon, false);
+      }, initialWps);
+
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.click('button:has-text("+ Create Event...")');
+      await alpha.page.waitForSelector('#fh-create-modal.open', { timeout: 4000 });
+      await alpha.page.fill('#fhm-name', evName);
+      await alpha.page.selectOption('#fhm-group-type', 'casual');
+      await alpha.page.selectOption('#fhm-mode', 'sim');
+      await alpha.page.selectOption('#fhm-bot-count', '1');
+      await alpha.page.click('#fh-create-modal button[onclick*="submitCreateModal"]');
+      await alpha.page.waitForSelector('#fh-create-modal.open', { state: 'hidden', timeout: 5000 });
+
+      const evId = psql(`SELECT id FROM sailing_groups WHERE name = '${evName}' LIMIT 1;`);
+      assert(evId.length > 0, 'Created event with default current waypoints');
+
+      let dbWps = JSON.parse(psql(`SELECT waypoints::text FROM sailing_groups WHERE id = '${evId}';`));
+      assert(Math.abs(Number(dbWps[0].lat) - initialWps[0].lat) < 1e-5 &&
+             Math.abs(Number(dbWps[2].lon) - initialWps[2].lon) < 1e-5,
+             'Initial waypoints saved to DB without pressing Copy waypoints');
+
+      // 2) Change local waypoints, edit event WITHOUT pressing Copy waypoints -> DB must retain initialWps
+      const untouchedLocalWps = [
+        { lat: 59.270000, lon: 18.330000 },
+        { lat: 59.272000, lon: 18.332000 },
+        { lat: 59.271000, lon: 18.334000 }
+      ];
+      await alpha.page.evaluate((wps) => {
+        for (let i = 0; i < 3; i++) setWaypointCoord(i, wps[i].lat, wps[i].lon, false);
+      }, untouchedLocalWps);
+
+      await alpha.page.selectOption('#fh-discover-select', evId);
+      await alpha.page.click('#fh-btn-edit-event');
+      await alpha.page.waitForSelector('#fh-create-modal.open', { timeout: 4000 });
+      await alpha.page.fill('#fhm-name', evName + '_Edited');
+      await alpha.page.click('#fh-create-modal button[onclick*="submitCreateModal"]');
+      await alpha.page.waitForSelector('#fh-create-modal.open', { state: 'hidden', timeout: 5000 });
+
+      dbWps = JSON.parse(psql(`SELECT waypoints::text FROM sailing_groups WHERE id = '${evId}';`));
+      assert(Math.abs(Number(dbWps[0].lat) - initialWps[0].lat) < 1e-5 &&
+             Math.abs(Number(dbWps[1].lon) - initialWps[1].lon) < 1e-5,
+             'Edit without Copy waypoints preserved existing DB waypoints');
+
+      // 3) Edit WITH Copy waypoints + manual tweak to WP3 lat -> DB must update
+      await alpha.page.selectOption('#fh-discover-select', evId);
+      await alpha.page.click('#fh-btn-edit-event');
+      await alpha.page.waitForSelector('#fh-create-modal.open', { timeout: 4000 });
+      await alpha.page.click('#fhm-copy-wp-btn');
+      await alpha.page.fill('#fhm-wp2-lat', '59.271555');
+      await alpha.page.dispatchEvent('#fhm-wp2-lat', 'input');
+      await alpha.page.click('#fh-create-modal button[onclick*="submitCreateModal"]');
+      await alpha.page.waitForSelector('#fh-create-modal.open', { state: 'hidden', timeout: 5000 });
+
+      dbWps = JSON.parse(psql(`SELECT waypoints::text FROM sailing_groups WHERE id = '${evId}';`));
+      assert(Math.abs(Number(dbWps[0].lat) - untouchedLocalWps[0].lat) < 1e-5 &&
+             Math.abs(Number(dbWps[2].lat) - 59.271555) < 1e-5,
+             'Edit with Copy waypoints and modal edit updated DB waypoints');
+
+      // 4) View Event modal hides Copy waypoints button and disables WP inputs
+      await alpha.page.selectOption('#fh-discover-select', evId);
+      await alpha.page.click('#fh-btn-view-event');
+      await alpha.page.waitForSelector('#fh-create-modal.open', { timeout: 4000 });
+      const viewState = await alpha.page.evaluate(() => ({
+        btnHidden: getComputedStyle(document.getElementById('fhm-copy-wp-btn')).display === 'none',
+        wp0Disabled: document.getElementById('fhm-wp0-lat').disabled === true
+      }));
+      assert(viewState.btnHidden && viewState.wp0Disabled, 'View modal hides Copy waypoints button and disables inputs');
+      await alpha.page.click('#fh-create-modal button:has-text("Close")');
+      await alpha.page.waitForSelector('#fh-create-modal.open', { state: 'hidden', timeout: 4000 });
+
+      // 5) Bravo joins & enters event -> receives event waypoints & server bot telemetry
+      psql(`INSERT INTO group_members (group_id, user_id, role, active_boat_id) VALUES ('${evId}', '${bravo.userId}', 'member', '${bravo.boatId}') ON CONFLICT DO NOTHING;`);
+      await bravo.page.reload({ waitUntil: 'networkidle' });
+      await bravo.page.click('#tab-fleet');
+      await bravo.page.waitForFunction((id) => !!document.querySelector(`#fh-active-select option[value="${id}"]`), evId, { timeout: 6000 });
+      await bravo.page.selectOption('#fh-active-select', evId);
+      await bravo.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
+      await bravo.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
+      await bravo.page.waitForTimeout(1000);
+
+      const bravoSync = await bravo.page.evaluate(() => {
+        const wps = getWaypoints();
+        const bots = (window.FleetHub?.getPeerBoats ? window.FleetHub.getPeerBoats() : []).filter(p => p.isBot);
+        return { wps, botCount: bots.length };
+      });
+      assert(Math.abs(bravoSync.wps[0].lat - untouchedLocalWps[0].lat) < 1e-5 &&
+             Math.abs(bravoSync.wps[2].lat - 59.271555) < 1e-5,
+             'Participant Bravo synced to central event waypoints');
+      assert(bravoSync.botCount >= 1, 'Server bot spawned and streaming on event waypoints');
+
+      await bravo.page.selectOption('#fh-active-select', '');
+    });
   } finally {
     await browser.close();
     await cleanup();
