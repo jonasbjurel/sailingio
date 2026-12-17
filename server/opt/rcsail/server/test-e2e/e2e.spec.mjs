@@ -1463,6 +1463,96 @@ async function cleanup() {
 
       await bravo.page.selectOption('#fh-active-select', '');
     });
+
+    await test('29. Pre-Start Holding Area WP1 Geotagged Photo Overlay (Mocked GeoSearch)', async () => {
+      const futureEvName = `E2E_PrestartPhoto_${RUN_ID}`;
+      const startIso = new Date(Date.now() + 20 * 60 * 1000).toISOString();
+
+      await alpha.page.route('**/*wikimedia.org/w/api.php*', async (route) => {
+        const url = route.request().url();
+        if (url.includes('59.2866')) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              query: {
+                pages: {
+                  '101': {
+                    title: 'File:Sandhamn_Harbour_Test.jpg',
+                    coordinates: [{ lat: 59.2880, lon: 18.9284 }],
+                    imageinfo: [{
+                      thumburl: ['https:/', 'commons.wikimedia.org', 'wiki', 'Special:FilePath', 'Sandhamn_Harbour_Test.jpg'].join('/'),
+                      descriptionurl: ['https:/', 'commons.wikimedia.org', 'wiki', 'File:Sandhamn_Harbour_Test.jpg'].join('/')
+                    }]
+                  }
+                }
+              }
+            })
+          });
+        } else {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ query: {} }) });
+        }
+      });
+
+      await alpha.page.route('**/*wikipedia.org/w/api.php*', async (route) => {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ query: {} }) });
+      });
+
+      await alpha.page.evaluate(() => {
+        setWaypointCoord(0, 59.286644, 18.928414, false);
+        setWaypointCoord(1, 59.289705, 18.927315, false);
+        setWaypointCoord(2, 59.288025, 18.923264, false);
+      });
+
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.click('button:has-text("+ Create Event...")');
+      await alpha.page.waitForSelector('#fh-create-modal.open', { timeout: 4000 });
+      await alpha.page.fill('#fhm-name', futureEvName);
+      await alpha.page.selectOption('#fhm-group-type', 'casual');
+      await alpha.page.selectOption('#fhm-mode', 'sim');
+      await alpha.page.click('#fh-create-modal button[onclick*="submitCreateModal"]');
+      await alpha.page.waitForSelector('#fh-create-modal.open', { state: 'hidden', timeout: 5000 });
+
+      const evId = psql(`SELECT id FROM sailing_groups WHERE name = '${futureEvName}' LIMIT 1;`);
+      assert(evId.length > 0, 'Created future event for Pre-Start photo test');
+      psql(`UPDATE sailing_groups SET start_time = '${startIso}' WHERE id = '${evId}';`);
+
+      await alpha.page.reload({ waitUntil: 'networkidle' });
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.waitForFunction((id) => !!document.querySelector(`#fh-active-select option[value="${id}"]`), evId, { timeout: 6000 });
+      await alpha.page.selectOption('#fh-active-select', evId);
+      await alpha.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
+      await alpha.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
+      await alpha.page.click('#tab-waypoints');
+
+      await alpha.page.waitForFunction(() => {
+        const card = document.getElementById('pslVenuePhoto');
+        return card && getComputedStyle(card).display === 'block';
+      }, null, { timeout: 6000 });
+
+      const photoInfo = await alpha.page.evaluate(() => ({
+        visible: getComputedStyle(document.getElementById('pslVenuePhoto')).display === 'block',
+        caption: document.getElementById('pslVenuePhotoCap')?.textContent || '',
+        href: document.getElementById('pslVenuePhoto')?.getAttribute('href') || ''
+      }));
+      assert(photoInfo.visible && photoInfo.caption.includes('Sandhamn Harbour Test'),
+        `Expected WP1 venue photo overlay with caption, got: ${JSON.stringify(photoInfo)}`);
+
+      // Open-water coordinates with no nearby photos keep card hidden
+      await alpha.page.evaluate(() => {
+        setWaypointCoord(0, 58.0000, 19.5000, false);
+        if (window.FleetHub?.updateRaceClock) FleetHub.updateRaceClock();
+      });
+      await alpha.page.waitForFunction(() => {
+        const card = document.getElementById('pslVenuePhoto');
+        return card && getComputedStyle(card).display === 'none';
+      }, null, { timeout: 6000 });
+
+      await alpha.page.unroute('**/*wikimedia.org/w/api.php*');
+      await alpha.page.unroute('**/*wikipedia.org/w/api.php*');
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.selectOption('#fh-active-select', '');
+    });
   } finally {
     await browser.close();
     await cleanup();

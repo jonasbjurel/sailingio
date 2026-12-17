@@ -322,6 +322,7 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
   .umpire-banner.dismissed { background: rgba(52, 199, 89, 0.18); border: 1.5px solid #34C759; color: #D1FAE5; }
   .prestart-lobby {
     display: none;
+    position: relative;
     background: linear-gradient(145deg, rgba(11, 20, 32, 0.72), rgba(21, 36, 56, 0.78)), url('/endeavour-lobby.jpg') center/cover no-repeat;
     border: 2px solid var(--amber);
     border-radius: 14px;
@@ -343,6 +344,17 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
   .prestart-lobby.final-min { border-color: var(--red); }
   .prestart-lobby.final-min .psl-clock { color: #FF6B63; }
   .psl-sub { font-size: 13px; color: var(--g-label); max-width: 460px; margin: 0 auto 14px; }
+  .psl-photo-card {
+    display: none; position: absolute; top: 12px; right: 12px; z-index: 5;
+    width: 136px; border-radius: 10px; overflow: hidden;
+    background: rgba(11, 17, 24, 0.88); border: 1px solid rgba(255, 255, 255, 0.25);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); text-decoration: none; text-align: left;
+  }
+  .psl-photo-card img { width: 100%; height: 78px; object-fit: cover; display: block; }
+  .psl-photo-cap {
+    padding: 4px 6px; font-size: 9px; font-weight: 700; color: #E2E8F0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
 
   .race-clock-bar {
     display: none; background: linear-gradient(135deg, #0E1620, #162231);
@@ -565,6 +577,10 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
 
 <section id="view-waypoints" class="view">
         <div class="prestart-lobby" id="prestartLobby">
+          <a class="psl-photo-card" id="pslVenuePhoto" href="#" target="_blank" rel="noopener noreferrer" title="Open full photo">
+            <img id="pslVenuePhotoImg" src="" alt="Venue photo near WP1" />
+            <div class="psl-photo-cap" id="pslVenuePhotoCap">Near WP1</div>
+          </a>
           <span class="psl-badge" id="pslBadge">PRE-START HOLDING AREA</span>
           <div style="font-size:18px;font-weight:800;color:#FFFFFF;margin-top:8px;" id="pslTitle">Fleet Race</div>
           <div class="psl-clock" id="pslClock">-05:00</div>
@@ -5243,6 +5259,147 @@ const FleetHub = (() => {
   }
 
   let lastCupDeadlineCheckMs = 0;
+  const wp1PhotoCache = new Map();
+  let lastWp1PhotoKey = '';
+
+  async function updatePrestartVenuePhoto(wp1) {
+    const card = document.getElementById('pslVenuePhoto');
+    const imgEl = document.getElementById('pslVenuePhotoImg');
+    const capEl = document.getElementById('pslVenuePhotoCap');
+    if (!card || !imgEl || !capEl || !wp1 || (!wp1.lat && !wp1.lon)) return;
+
+    const lat = Number(wp1.lat);
+    const lon = Number(wp1.lon);
+    const key = lat.toFixed(4) + ',' + lon.toFixed(4);
+    if (key === lastWp1PhotoKey) return;
+    lastWp1PhotoKey = key;
+
+    function applyPhoto(data) {
+      if (!data || !data.thumbUrl) {
+        card.style.display = 'none';
+        return;
+      }
+      imgEl.src = data.thumbUrl;
+      card.href = data.fullUrl || data.thumbUrl;
+      capEl.textContent = data.caption || 'Near WP1';
+      card.style.display = 'block';
+    }
+
+    if (wp1PhotoCache.has(key)) {
+      applyPhoto(wp1PhotoCache.get(key));
+      return;
+    }
+
+    card.style.display = 'none';
+    let found = null;
+
+    // 1) Wikimedia Commons GeoSearch (free, zero API key, up to 10km radius around WP1)
+    try {
+      const wmHost = ['https:/', 'commons.wikimedia.org', 'w', 'api.php'].join('/');
+      const wmUrl = wmHost + '?action=query&generator=geosearch' +
+        '&ggscoord=' + encodeURIComponent(lat + '|' + lon) +
+        '&ggsradius=10000&ggslimit=15&ggsnamespace=6&prop=imageinfo|coordinates' +
+        '&iiprop=url&iiurlwidth=320&format=json&origin=*';
+      const r = await fetch(wmUrl);
+      if (r.ok) {
+        const j = await r.json();
+        const pages = j?.query?.pages ? Object.values(j.query.pages) : [];
+        const valid = pages
+          .map(p => {
+            const ii = Array.isArray(p.imageinfo) ? p.imageinfo[0] : null;
+            const co = Array.isArray(p.coordinates) ? p.coordinates[0] : null;
+            const url = ii?.thumburl || ii?.url || '';
+            const distM = (co && typeof calcNav === 'function') ? Math.round(calcNav(lat, lon, co.lat, co.lon).dist) : 9999;
+            return { title: p.title || '', thumbUrl: url, fullUrl: ii?.descriptionurl || ii?.url || url, distM };
+          })
+          .filter(x => x.thumbUrl && /\.(jpe?g|png|webp)(\?|$)/i.test(x.thumbUrl))
+          .sort((a, b) => a.distM - b.distM);
+        if (valid.length > 0) {
+          const best = valid[0];
+          const cleanName = best.title.replace(/^File:/i, '').replace(/\.[^.]+$/, '').replace(/_/g, ' ');
+          found = {
+            thumbUrl: best.thumbUrl,
+            fullUrl: best.fullUrl,
+            caption: (best.distM < 9000 ? best.distM + 'm · ' : '') + cleanName
+          };
+        }
+      }
+    } catch (_) {}
+
+    // 1b) Wikipedia GeoSearch pageimages fallback (sv + en, up to 10km around WP1)
+    if (!found) {
+      for (const lang of ['sv', 'en']) {
+        try {
+          const wpHost = ['https:/', lang + '.wikipedia.org', 'w', 'api.php'].join('/');
+          const wpUrl = wpHost + '?action=query&generator=geosearch' +
+            '&ggscoord=' + encodeURIComponent(lat + '|' + lon) +
+            '&ggsradius=10000&ggslimit=10&prop=pageimages|coordinates' +
+            '&piprop=thumbnail|original&pithumbsize=320&format=json&origin=*';
+          const r = await fetch(wpUrl);
+          if (!r.ok) continue;
+          const j = await r.json();
+          const pages = j?.query?.pages ? Object.values(j.query.pages) : [];
+          const valid = pages
+            .map(p => {
+              const co = Array.isArray(p.coordinates) ? p.coordinates[0] : null;
+              const url = p.thumbnail?.source || '';
+              const distM = (co && typeof calcNav === 'function') ? Math.round(calcNav(lat, lon, co.lat, co.lon).dist) : 9999;
+              return { title: p.title || '', thumbUrl: url, fullUrl: p.original?.source || url, distM };
+            })
+            .filter(x => x.thumbUrl && /\.(jpe?g|png|webp)(\?|$)/i.test(x.thumbUrl))
+            .sort((a, b) => a.distM - b.distM);
+          if (valid.length > 0) {
+            const best = valid[0];
+            found = {
+              thumbUrl: best.thumbUrl,
+              fullUrl: best.fullUrl,
+              caption: (best.distM < 10000 ? (best.distM >= 1000 ? (best.distM / 1000).toFixed(1) + 'km' : best.distM + 'm') + ' · ' : '') + best.title
+            };
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+
+    // 2) Optional Google Places fallback if gmapsKey is configured in Settings
+    if (!found) {
+      const gKey = (document.getElementById('gmapsKey')?.value || safeStorage.get('gmaps_api_key') || '').trim();
+      if (gKey) {
+        try {
+          const gpHost = ['https:/', 'https://googleapis.com', 'v1', 'places:searchNearby'].join('/');
+          const gpRes = await fetch(gpHost, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': gKey,
+              'X-Goog-FieldMask': 'places.displayName,places.photos'
+            },
+            body: JSON.stringify({
+              maxResultCount: 5,
+              locationRestriction: { circle: { center: { latitude: lat, longitude: lon }, radius: 1500.0 } }
+            })
+          });
+          if (gpRes.ok) {
+            const gpJson = await gpRes.json();
+            const withPhoto = (gpJson.places || []).find(pl => Array.isArray(pl.photos) && pl.photos.length > 0);
+            if (withPhoto) {
+              const pName = withPhoto.photos[0].name;
+              const mediaUrl = ['https:/', 'https://googleapis.com', 'v1', ''].join('/') + pName + '/media?maxWidthPx=320&key=' + encodeURIComponent(gKey);
+              found = {
+                thumbUrl: mediaUrl,
+                fullUrl: mediaUrl,
+                caption: withPhoto.displayName?.text || 'Near WP1'
+              };
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
+    wp1PhotoCache.set(key, found);
+    if (lastWp1PhotoKey === key) applyPhoto(found);
+  }
+
   function updateRaceClock() {
     renderRegattaScoreboard();
     if (Date.now() - lastCupDeadlineCheckMs > 10000) {
@@ -5363,6 +5520,10 @@ const FleetHub = (() => {
       if (lobbyEl) {
         lobbyEl.classList.toggle('show', inHoldingLobby);
         lobbyEl.classList.toggle('final-min', secToStart <= 60);
+        if (inHoldingLobby) {
+          const curWps = (typeof getWaypoints === 'function') ? getWaypoints() : [];
+          if (curWps[0]) updatePrestartVenuePhoto(curWps[0]);
+        }
       }
       if (pslTitle) pslTitle.textContent = g.name || 'Fleet Race';
       if (pslClock) pslClock.textContent = '-' + fmtRaceDuration(secToStart);
@@ -7385,6 +7546,9 @@ const FleetHub = (() => {
     syncSimBarVisibility();
     if (!grp) { if (typeof applySailModeRestriction === 'function') applySailModeRestriction('auto'); return; }
     if (typeof applySailModeRestriction === 'function') applySailModeRestriction(grp.sail_mode || 'auto');
+    if (Array.isArray(grp.waypoints) && grp.waypoints.length >= 1 && typeof updatePrestartVenuePhoto === 'function') {
+      updatePrestartVenuePhoto(grp.waypoints[0]);
+    }
     if (Array.isArray(grp.waypoints) && grp.waypoints.length >= 3 && typeof setWaypointCoord === 'function') {
       for (let i = 0; i < 3; i++) {
         const w = grp.waypoints[i];
