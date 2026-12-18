@@ -364,14 +364,10 @@ CADDYEOF
     resolved_node_ip=$(hostname -I 2>/dev/null | awk '{print $1}')
   fi
   if [[ -f "${COMPOSE_DIR}/livekit.yaml" ]]; then
-    node -e '
-      const fs = require("fs");
-      const [p, k, sec, ip] = process.argv.slice(1);
-      let s = fs.readFileSync(p, "utf8");
-      s = s.replace(/^keys:\s*\n\s*[A-Za-z0-9_-]+:.*$/m, "keys:\n  " + k + ": " + sec);
-      if (ip) s = s.replace(/^\s*node_ip:.*$/m, "  node_ip: " + ip);
-      fs.writeFileSync(p, s, "utf8");
-    ' "${COMPOSE_DIR}/livekit.yaml" "${lk_key}" "${lk_secret}" "${resolved_node_ip}"
+    sed -i -E "/^keys:/{n;s/^  [A-Za-z0-9_-]+:.*/  ${lk_key}: ${lk_secret}/}" "${COMPOSE_DIR}/livekit.yaml"
+    if [[ -n "$resolved_node_ip" ]]; then
+      sed -i -E "s/^  node_ip:.*/  node_ip: ${resolved_node_ip}/" "${COMPOSE_DIR}/livekit.yaml"
+    fi
   fi
   green "Configuration saved to ${COMPOSE_DIR}/.env and ${COMPOSE_DIR}/Caddyfile"
 }
@@ -421,8 +417,10 @@ do_install() {
     [[ -f '${APP_DIR}/server/test-e2e/package.json' ]] && (cd '${APP_DIR}/server/test-e2e' && npm install --no-audit --no-fund && npx playwright-core install chromium)
   "
   command -v apt-get >/dev/null 2>&1 && [[ -f "${APP_DIR}/server/test-e2e/package.json" ]] && npx --prefix "${APP_DIR}/server/test-e2e" playwright-core install-deps chromium || true
+  COMPOSE_DIR="$APP_DIR"
+  [[ -f "${APP_DIR}/server/docker-compose.yml" && ! -f "${APP_DIR}/docker-compose.yml" ]] && COMPOSE_DIR="${APP_DIR}/server"
   cd /tmp && sudo -u "$SERVICE_USER" -H bash -lc "
-    docker compose up -d --build
+    cd '$COMPOSE_DIR' && docker compose up -d --build
   "
   green "Install complete! Everything is running as '${SERVICE_USER}' (su - ${SERVICE_USER})."
 }
