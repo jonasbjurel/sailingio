@@ -824,17 +824,32 @@ do_send_referral() {
         const to = process.env.REF_TO;
         const url = process.env.REF_URL;
         const subject = "You are Invited to MySailingio — Smart RC Sailboat Fleet & Racing";
-        const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;">
-          <h2>You are Invited to MySailingio!</h2>
+        const html = `<div style="font-family:sans-serif;max-width:560px;margin:auto;padding:20px;color:#0f172a;line-height:1.5;">
+          <h2 style="color:#0284c7;margin-top:0;">You are Invited to MySailingio!</h2>
           <p>You have been invited to join <strong>MySailingio</strong> at <a href="${url}">${url}</a>.</p>
-          <h3>What is MySailingio?</h3>
-          <p><strong>MySailingio</strong> is a smart telemetry, autonomous autopilot, and multi-user fleet &amp; regatta platform for RC sailboats with live GPS chartplotting, regatta racing, and VHF audio.</p>
-          <h3>How to Get Started</h3>
-          <ol>
-            <li>Open <a href="${url}">${url}</a></li>
-            <li>Go to <strong>Fleet &rarr; 1. Skipper Account &rarr; Create Account</strong> and register with <code>${to}</code>.</li>
-            <li>Enter the 6-digit verification code sent to your email to activate your skipper account.</li>
+          <h3 style="margin-bottom:6px;">What is MySailingio?</h3>
+          <p style="margin-top:0;"><strong>MySailingio</strong> is a real-time RC sailboat racing, tactical GPS chartplotting, autonomous autopilot, and live VHF voice platform—playable right in your browser with a simulated boat or a real connected RC sailboat.</p>
+          <h3 style="margin-bottom:6px;">Step-by-Step: How to Get Started</h3>
+          <ol style="padding-left:20px;margin-top:0;">
+            <li><strong>Open the App:</strong> Go to <a href="${url}">${url}</a></li>
+            <li><strong>Create Your Skipper Account:</strong> Open the <strong>Fleet</strong> tab &rarr; <strong>1. Skipper Account</strong> &rarr; <strong>Create Account</strong>, and register using <code>${to}</code>.</li>
+            <li><strong>Activate Your Account:</strong> Enter the <strong>6-digit verification code</strong> sent to your email.</li>
+            <li><strong>Join or Enter an Event:</strong> In <strong>Fleet &rarr; 2. Events</strong>, browse and join a listed event (or check <strong>4. Pending Invites</strong>), then select it in <strong>3. Active Event &amp; VHF Voice</strong> and click <strong>Approve &amp; Enter Event</strong>.</li>
+            <li><strong>Open the Race Chart:</strong> Switch to the <strong>Waypoints</strong> tab to see your boat, wind, and course marks.</li>
           </ol>
+          <h3 style="margin-bottom:6px;">Start Sequence &amp; Release at T-05:00</h3>
+          <p style="margin-top:0;">Before a race starts, boats wait in the <strong>Pre-Start Holding Area</strong>. At <strong>5 minutes before start (T-05:00)</strong>, boats are released with automated starting horns (<code>5m</code>, <code>4m</code>, <code>1m</code>, <code>30s</code>, <code>10s–1s</code>, and <code>Start</code>) to line up for the start gun.</p>
+          <h3 style="margin-bottom:6px;">How to Steer &amp; Trim Your Boat</h3>
+          <ul style="padding-left:20px;margin-top:0;">
+            <li><strong>Sailing Modes (<code>MANUAL</code> / <code>HEADING</code> / <code>AUTO</code>):</strong> Switch modes at the top of the screen. In <strong>AUTO</strong> mode, the autopilot tacks, gybes, and rounds marks automatically!</li>
+            <li><strong>On a Phone or Tablet:</strong> Use the on-screen <strong>dual-thumb touch controls</strong> at the bottom of the screen (left thumb trims sail <code>IN</code> / <code>OUT</code>; right thumb steers rudder <code>PORT</code> / <code>STBD</code> or nudges heading).</li>
+            <li><strong>On a Laptop or Desktop:</strong> Use your <strong>arrow keys</strong> (<code>&larr;</code> / <code>&rarr;</code> to steer or adjust heading, <code>&uarr;</code> / <code>&darr;</code> to trim sail) or click the bottom rudder and sheet controls.</li>
+          </ul>
+          <h3 style="margin-bottom:6px;">What Else Can You Do?</h3>
+          <p style="margin-top:0;">Create your own <strong>Fleet Races</strong>, <strong>Match-Race Cups</strong>, or <strong>Sail Schools</strong>, place custom <strong>Waypoints</strong>, race against <strong>AI Sailing Bots</strong>, talk over <strong>VHF Push-To-Talk</strong>, and tune boat physics in <strong>Settings</strong>.</p>
+          <p style="background:#f0f9ff;border-left:4px solid #0284c7;padding:10px 12px;border-radius:4px;">
+            <strong>Need Help Anytime?</strong> Click the <strong><code>? Help</code></strong> button in the top-right corner of the app for the complete illustrated guide.
+          </p>
         </div>`;
         const smtpHost = (process.env.SMTP_HOST || "").trim();
         const fromAddr = (process.env.SMTP_FROM || process.env.EMAIL_FROM_ADDRESS || "MySailingio <noreply@sailingrace.io>").trim();
@@ -846,7 +861,7 @@ do_send_referral() {
             secure: port === 465,
             auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined
           });
-          await t.sendMail({ from: fromAddr, to, subject, html });
+          const bp = ["/app/public/endeavour-lobby.jpg", "/srv/public/endeavour-lobby.jpg"].find(p => fs.existsSync(p)); const wHtml = bp ? `<div style="font-family:sans-serif;max-width:560px;margin:auto;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;"><img src="cid:endeavour-banner" alt="MySailingio" style="width:100%;height:150px;object-fit:cover;display:block;"/><div style="padding:18px 20px;">${html}</div></div>` : html; await t.sendMail({ from: fromAddr, to, subject, html: wHtml, attachments: bp ? [{ filename: "endeavour-lobby.jpg", path: bp, cid: "endeavour-banner" }] : undefined });
         } else {
           const entry = `\n=== [${new Date().toISOString()}] [DEV MAIL] CLI Referral to <${to}> -> ${url} ===\n`;
           console.log(entry);
@@ -1160,7 +1175,7 @@ do_event_reminder() {
         const subject = `Reminder: "${evName}" starts ${leftPhrase}!`;
         const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;"><h2>Race Reminder</h2><p>Ahoy <strong>${r.alias}</strong>, <strong>${evName}</strong> starts <strong>${leftPhrase}</strong> (${dt}).</p>${d}<p><a href="${url}">Open Fleet Hub</a> to connect telemetry &amp; VHF.</p></div>`;
         if (transporter && !r.email.toLowerCase().endsWith("@test.local")) {
-          await transporter.sendMail({ from: fromAddr, to: r.email, subject, html });
+          const bp = ["/app/public/endeavour-lobby.jpg", "/srv/public/endeavour-lobby.jpg"].find(p => fs.existsSync(p)); const wHtml = bp ? `<div style="font-family:sans-serif;max-width:560px;margin:auto;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;"><img src="cid:endeavour-banner" alt="MySailingio" style="width:100%;height:150px;object-fit:cover;display:block;"/><div style="padding:18px 20px;">${html}</div></div>` : html; await transporter.sendMail({ from: fromAddr, to: r.email, subject, html: wHtml, attachments: bp ? [{ filename: "endeavour-lobby.jpg", path: bp, cid: "endeavour-banner" }] : undefined });
         } else {
           const entry = `\n=== [${new Date().toISOString()}] [DEV MAIL] Reminder (${leftPhrase}) to <${r.email}> for "${evName}" ===\n`;
           console.log(entry);

@@ -6295,7 +6295,7 @@ const FleetHub = (() => {
       const pendingItems = [];
       (ov.incomingInvites || []).forEach(inv => {
         pendingItems.push({
-          id: inv.id, groupName: inv.group_name,
+          id: inv.id, groupId: inv.group_id, groupName: inv.group_name,
           skipper: inv.from_alias, kind: 'Invited You'
         });
       });
@@ -6308,7 +6308,7 @@ const FleetHub = (() => {
         if (!adm || !Array.isArray(adm.pending)) return;
         adm.pending.forEach(p => {
           pendingItems.push({
-            id: p.id, groupName: adm.group.name,
+            id: p.id, groupId: adm.group.id, groupName: adm.group.name,
             skipper: p.alias + ' (@' + p.username + ')',
             kind: p.direction === 'request' ? 'Join Request' : 'Outgoing Invite'
           });
@@ -6648,6 +6648,20 @@ const FleetHub = (() => {
     if (!cfg.token) return setMsg('Log in to your skipper account first.');
     const manageId = document.getElementById('fh-discover-select')?.value || cfg.activeGroupId;
     if (manageId) openCreateModal(true, true);
+  }
+
+  function viewEventById(groupId) {
+    if (!cfg.token) return setMsg('Log in to your skipper account first.');
+    if (!groupId) return;
+    const dSel = document.getElementById('fh-discover-select');
+    if (dSel && [...dSel.options].some(o => o.value === groupId)) {
+      dSel.value = groupId;
+      onManageEventChange();
+    }
+    const prevActive = cfg.activeGroupId;
+    if (!dSel || dSel.value !== groupId) cfg.activeGroupId = groupId;
+    openCreateModal(true, true);
+    if (!dSel || dSel.value !== groupId) cfg.activeGroupId = prevActive;
   }
 
   function openCreateModal(isEdit = false, isReadOnly = false) {
@@ -7347,10 +7361,13 @@ const FleetHub = (() => {
     }
     tbody.innerHTML = items.map(m => {
       const canAct = m.kind !== 'Outgoing Invite';
-      const btns = canAct
+      const viewBtn = m.groupId
+        ? '<button class="fh-btn sec" style="padding:4px 8px;" onclick="FleetHub.viewEventById(\'' + esc(m.groupId) + '\')">View</button> '
+        : '';
+      const btns = viewBtn + (canAct
         ? '<button class="fh-btn" style="padding:4px 8px;" onclick="FleetHub.respondInvite(\'' + esc(m.id) + '\',\'accepted\')">Accept</button> ' +
           '<button class="fh-btn danger" style="padding:4px 8px;" onclick="FleetHub.respondInvite(\'' + esc(m.id) + '\',\'declined\')">Decline</button>'
-        : '<button class="fh-btn danger" style="padding:4px 8px;" onclick="FleetHub.cancelInvite(\'' + esc(m.id) + '\')">Delete</button>';
+        : '<button class="fh-btn danger" style="padding:4px 8px;" onclick="FleetHub.cancelInvite(\'' + esc(m.id) + '\')">Delete</button>');
       return '<tr><td><strong>' + esc(m.groupName) + '</strong></td><td>' + esc(m.skipper) + '</td><td><span class="fh-badge">' + esc(m.kind) + '</span></td><td>' + btns + '</td></tr>';
     }).join('');
   }
@@ -8180,7 +8197,7 @@ const FleetHub = (() => {
   return {
     saveHubUrl, setAuthTab, lookupHometown, register, activate, login, logout, deleteAccount, saveProfile, openForgotModal, closeForgotModal, submitForgotPassword, closeResetModal, submitResetPassword, openChangePassModal, closeChangePassModal, submitChangePassword,
     selectBoat, saveCurrentBoat, deleteCurrentBoat, addBoat, refreshAll,
-    onRecurChange, onRecurPresetChange, onManageEventChange, openViewEventModal, openCreateModal, closeCreateModal, copyWaypointsToModal, onModalWpInput, openParticipantsModal, closeParticipantsModal, deleteEditingEvent, onModalTypeChange, onModalModeChange, lookupModalPlace, submitCreateModal,
+    onRecurChange, onRecurPresetChange, onManageEventChange, openViewEventModal, viewEventById, openCreateModal, closeCreateModal, copyWaypointsToModal, onModalWpInput, openParticipantsModal, closeParticipantsModal, deleteEditingEvent, onModalTypeChange, onModalModeChange, lookupModalPlace, submitCreateModal,
     callProtest, updateMatchRacePenaltyTurn, pushLocalTelemetry, solveHeadingForCog, syncWaypointsToActiveEvent, requestJoin, sendInvite, respondInvite, cancelInvite, selectActiveGroup, acceptEventConsent, declineEventConsent,
     openSoundCheck, closeSoundCheck, testSpeakerChime, onSoundCheckMicChange, onSoundCheckGainChange, recordAndPlayEcho, toggleSync, toggleVoice, setMic, onPttDown, onPttUp, getPeerBoats, getActiveBoatColor, onBoatColorInput, getCourseGeometry, computePrestartAutoHeading, computeRegattaRaceAutoHeading, evaluateRrsGiveWayAllModes, evaluateRegattaProgress, loadFleetSeriesScoreboard, recordCurrentHeatResult, generateMatchRaceCup, activateMatchRaceHeat, advanceMatchRaceWinner, toggleRaceAudio, updateRaceClock
   };

@@ -2,10 +2,33 @@ import fs from 'fs';
 // @ts-ignore
 import nodemailer from 'nodemailer';
 
+function wrapWithEndeavourBanner(innerHtml: string, hasBanner: boolean): string {
+  const bannerBlock = hasBanner
+    ? `<div style="width:100%;height:150px;overflow:hidden;background:#0b192c;">
+         <img src="cid:endeavour-banner" alt="MySailingio — RC Sailboat Fleet &amp; Racing" style="width:100%;height:150px;object-fit:cover;display:block;" />
+       </div>`
+    : `<div style="background:linear-gradient(135deg,#0f2744,#0284c7);padding:18px 20px;color:#ffffff;font-family:sans-serif;">
+         <strong style="font-size:18px;letter-spacing:0.5px;">MySailingio</strong>
+       </div>`;
+  return `<div style="font-family:sans-serif;max-width:560px;margin:auto;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#ffffff;color:#0f172a;">
+    ${bannerBlock}
+    <div style="padding:18px 20px;">${innerHtml}</div>
+  </div>`;
+}
+
+function findBannerPath(): string | null {
+  for (const p of ['/app/public/endeavour-lobby.jpg', '/srv/public/endeavour-lobby.jpg', '/opt/rcsail/public/endeavour-lobby.jpg']) {
+    try { if (fs.existsSync(p)) return p; } catch {}
+  }
+  return null;
+}
+
 async function deliverMail(to: string, subject: string, html: string, devLog: string): Promise<void> {
   const smtpHost = (process.env.SMTP_HOST || '').trim();
   const apiKey = (process.env.RESEND_API_KEY || '').trim();
   const fromAddr = (process.env.SMTP_FROM || process.env.EMAIL_FROM_ADDRESS || 'MySailingio <noreply@sailingrace.io>').trim();
+  const bannerPath = findBannerPath();
+  const wrappedHtml = wrapWithEndeavourBanner(html, Boolean(bannerPath));
 
   if (smtpHost && !to.toLowerCase().endsWith('@test.local')) {
     const port = Number(process.env.SMTP_PORT || 587);
@@ -17,7 +40,15 @@ async function deliverMail(to: string, subject: string, html: string, devLog: st
         ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
         : undefined,
     });
-    await transporter.sendMail({ from: fromAddr, to, subject, html });
+    await transporter.sendMail({
+      from: fromAddr,
+      to,
+      subject,
+      html: wrappedHtml,
+      attachments: bannerPath
+        ? [{ filename: 'endeavour-lobby.jpg', path: bannerPath, cid: 'endeavour-banner' }]
+        : undefined,
+    });
     return;
   }
 
@@ -26,7 +57,7 @@ async function deliverMail(to: string, subject: string, html: string, devLog: st
     const r = await fetch(resendUrl, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: fromAddr, to: [to], subject, html }),
+      body: JSON.stringify({ from: fromAddr, to: [to], subject, html: wrappedHtml }),
     });
     if (!r.ok) throw new Error(`Mail failed: ${await r.text()}`);
     return;
@@ -120,23 +151,51 @@ async function postMail(subject: string, to: string, html: string, devLog: strin
   await deliverMail(to, subject, html, devLog);
 }
 
-export async function sendReferralInviteEmail(toEmail: string, inviter: string, evName: string, evDesc: string, startIso: string, url: string, tzInfo?: { lat?: number | null; lon?: number | null; hometown?: string | null }): Promise<void> {
+export async function sendReferralInviteEmail(toEmail: string, inviter: string, evName: string, evDesc: string, startIso: string, url: string, tzInfo?: { lat?: number | null; lon?: number | null; hometown?: string | null }, inviterEmail?: string): Promise<void> {
   const dt = formatEventTime(startIso, tzInfo?.lat, tzInfo?.lon, tzInfo?.hometown);
-  const d = evDesc ? `<p style="background:#f1f5f9;padding:10px;border-radius:6px;">${evDesc}</p>` : '';
-  const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;"><h2>You're Invited to MySailingio!</h2><p><strong>${inviter}</strong> invited you to <strong>${evName}</strong> (${dt}).</p>${d}<h3>What is MySailingio?</h3><p><strong>MySailingio</strong> is a smart telemetry, autonomous autopilot, and multi-user fleet &amp; regatta platform for RC sailboats with live GPS chartplotting, regatta racing, and VHF audio.</p><h3>How to Join &amp; Respond</h3><ol><li>Open <a href="${url}">${url}</a></li><li>Go to <strong>Fleet &rarr; 1. Skipper Account &rarr; Create Account</strong> and register with <code>${toEmail}</code>.</li><li>Verify your 6-digit e-mail code.</li><li>Open <strong>4. Pending Invites &amp; Join Approvals</strong> to <strong>Accept</strong> or <strong>Decline</strong>.</li></ol></div>`;
+  const d = evDesc ? `<p style="background:#f1f5f9;padding:10px 12px;border-radius:6px;margin:12px 0;">${evDesc}</p>` : '';
+  const html = `<div style="font-family:sans-serif;max-width:560px;margin:auto;padding:20px;color:#0f172a;line-height:1.5;">
+    <h2 style="color:#0284c7;margin-top:0;">You're Invited to MySailingio!</h2>
+    <p><strong>${inviter}</strong>${inviterEmail ? ` (${inviterEmail})` : ''} invited you to race in <strong>${evName}</strong> (Start: <strong>${dt}</strong>).</p>
+    ${d}
+    <h3 style="margin-bottom:6px;">What is MySailingio?</h3>
+    <p style="margin-top:0;"><strong>MySailingio</strong> is a real-time RC sailboat racing, tactical GPS chartplotting, autonomous autopilot, and live VHF voice platform—playable right in your web browser with a simulated boat or a real connected RC sailboat.</p>
+    <h3 style="margin-bottom:6px;">Step-by-Step: How to Join &amp; Enter the Race</h3>
+    <ol style="padding-left:20px;margin-top:0;">
+      <li><strong>Open the App:</strong> Go to <a href="${url}">${url}</a></li>
+      <li><strong>Create Your Skipper Account:</strong> Open the <strong>Fleet</strong> tab &rarr; <strong>1. Skipper Account</strong> &rarr; <strong>Create Account</strong>, and register using <code>${toEmail}</code>.</li>
+      <li><strong>Activate Your Account:</strong> Enter the <strong>6-digit verification code</strong> sent to your email.</li>
+      <li><strong>Accept the Invitation:</strong> In <strong>Fleet &rarr; 4. Pending Invites &amp; Join Approvals</strong>, click <strong>Accept</strong> next to <strong>${evName}</strong>.</li>
+      <li><strong>Enter the Event:</strong> In <strong>Fleet &rarr; 3. Active Event &amp; VHF Voice</strong>, select <strong>${evName}</strong> from the dropdown and click <strong>Approve &amp; Enter Event</strong>.</li>
+      <li><strong>Open the Race Chart:</strong> Switch to the <strong>Waypoints</strong> tab to see your boat, the wind, and the race course.</li>
+    </ol>
+    <h3 style="margin-bottom:6px;">Start Sequence &amp; Release at T-05:00</h3>
+    <p style="margin-top:0;">If you enter early, your boat waits safely in the <strong>Pre-Start Holding Area</strong>. Exactly <strong>5 minutes before the start (T-05:00)</strong>, all boats are released into the maneuvering area with automated starting horns (<code>5m</code>, <code>4m</code>, <code>1m</code>, <code>30s</code>, <code>10s–1s</code>, and <code>Start</code>) so you can line up for the start gun.</p>
+    <h3 style="margin-bottom:6px;">How to Steer &amp; Trim Your Boat</h3>
+    <ul style="padding-left:20px;margin-top:0;">
+      <li><strong>Sailing Modes (<code>MANUAL</code> / <code>HEADING</code> / <code>AUTO</code>):</strong> Switch modes at the top of the screen. In <strong>AUTO</strong> mode, the autopilot steers, tacks, gybes, and rounds marks automatically!</li>
+      <li><strong>On a Phone or Tablet:</strong> Use the on-screen <strong>dual-thumb touch controls</strong> at the bottom of the chart—your <strong>left thumb</strong> trims the sail (<code>IN</code> / <code>OUT</code>) and your <strong>right thumb</strong> steers the rudder (<code>PORT</code> / <code>STBD</code>) or nudges your compass heading.</li>
+      <li><strong>On a Laptop or Desktop:</strong> Use your <strong>keyboard arrow keys</strong> (<code>&larr;</code> / <code>&rarr;</code> to steer rudder or adjust heading, <code>&uarr;</code> / <code>&darr;</code> to sheet the sail in or out) or click the rudder and sheet buttons at the bottom of the screen.</li>
+    </ul>
+    <h3 style="margin-bottom:6px;">What Else Can You Do?</h3>
+    <p style="margin-top:0;">Beyond joining races, you can create your own <strong>Fleet Races</strong>, <strong>Match-Race Cups</strong>, or <strong>Sail Schools</strong>, place custom <strong>Waypoints</strong> on any water, practice against <strong>AI Sailing Bots</strong>, talk over <strong>VHF Push-To-Talk</strong>, and tune boat handling in <strong>Settings</strong>.</p>
+    <p style="background:#f0f9ff;border-left:4px solid #0284c7;padding:10px 12px;border-radius:4px;">
+      <strong>Need Help Anytime?</strong> Click the <strong><code>? Help</code></strong> button in the top-right corner of the app for the complete illustrated guide.
+    </p>
+  </div>`;
   await postMail(`${inviter} invited you to "${evName}" on MySailingio`, toEmail, html, `[DEV MAIL] Referral to <${toEmail}> -> ${url}`);
 }
 
-export async function sendRegisteredInviteEmail(toEmail: string, alias: string, inviter: string, evName: string, evDesc: string, startIso: string, url: string, tzInfo?: { lat?: number | null; lon?: number | null; hometown?: string | null }): Promise<void> {
+export async function sendRegisteredInviteEmail(toEmail: string, alias: string, inviter: string, evName: string, evDesc: string, startIso: string, url: string, tzInfo?: { lat?: number | null; lon?: number | null; hometown?: string | null }, inviterEmail?: string): Promise<void> {
   const dt = formatEventTime(startIso, tzInfo?.lat, tzInfo?.lon, tzInfo?.hometown);
   const d = evDesc ? `<p style="background:#f1f5f9;padding:10px;border-radius:6px;">${evDesc}</p>` : '';
-  const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;"><h2>Ahoy ${alias},</h2><p><strong>${inviter}</strong> invited you to <strong>${evName}</strong>.</p>${d}<p><strong>Start:</strong> ${dt}</p><p>Open <a href="${url}">Fleet Hub &rarr; 4. Pending Invites</a> to accept or decline.</p></div>`;
+  const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;"><h2>Ahoy ${alias},</h2><p><strong>${inviter}</strong>${inviterEmail ? ` (${inviterEmail})` : ''} invited you to <strong>${evName}</strong>.</p>${d}<p><strong>Start:</strong> ${dt}</p><p>Open <a href="${url}">Fleet Hub &rarr; 4. Pending Invites</a> to accept or decline.</p></div>`;
   await postMail(`Event Invitation: ${evName}`, toEmail, html, `[DEV MAIL] Invite to <${toEmail}> for "${evName}"`);
 }
 
-export async function sendJoinRequestOwnerEmail(ownerEmail: string, ownerAlias: string, reqAlias: string, reqUser: string, evName: string, startIso: string, url: string, tzInfo?: { lat?: number | null; lon?: number | null; hometown?: string | null }): Promise<void> {
+export async function sendJoinRequestOwnerEmail(ownerEmail: string, ownerAlias: string, reqAlias: string, reqUser: string, evName: string, startIso: string, url: string, tzInfo?: { lat?: number | null; lon?: number | null; hometown?: string | null }, reqEmail?: string): Promise<void> {
   const dt = formatEventTime(startIso, tzInfo?.lat, tzInfo?.lon, tzInfo?.hometown);
-  const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;"><h2>New Join Request</h2><p>Hello <strong>${ownerAlias}</strong>, skipper <strong>${reqAlias}</strong> (@${reqUser}) requested to join <strong>${evName}</strong>.</p><p><strong>Event Start:</strong> ${dt}</p><p>Review in <a href="${url}">Fleet Hub &rarr; 4. Pending Invites</a>.</p></div>`;
+  const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;"><h2>New Join Request</h2><p>Hello <strong>${ownerAlias}</strong>, skipper <strong>${reqAlias}</strong> (@${reqUser}${reqEmail ? `, ${reqEmail}` : ''}) requested to join <strong>${evName}</strong>.</p><p><strong>Event Start:</strong> ${dt}</p><p>Review in <a href="${url}">Fleet Hub &rarr; 4. Pending Invites</a>.</p></div>`;
   await postMail(`Join Request for "${evName}" (${dt}) from ${reqAlias}`, ownerEmail, html, `[DEV MAIL] Join Request from ${reqAlias} to <${ownerEmail}> for "${evName}" (${dt})`);
 }
 

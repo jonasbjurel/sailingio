@@ -367,6 +367,26 @@ async function cleanup() {
         `E2E_MailSuite_${RUN_ID}`,
         { timeout: 4500 }
       );
+
+      // Verify View button appears beside Accept/Decline in Card 4 and opens read-only VIEW EVENT modal
+      const pendingRow = bravo.page.locator(`#fh-pending-body tr:has-text("E2E_MailSuite_${RUN_ID}")`);
+      await pendingRow.locator('button:has-text("View")').click();
+      await bravo.page.waitForSelector('#fh-create-modal.open', { timeout: 4000 });
+      const viewModalCheck = await bravo.page.evaluate(() => ({
+        title: document.getElementById('fhm-modal-title')?.textContent?.trim(),
+        nameVal: document.getElementById('fhm-name')?.value,
+        nameDisabled: !!document.getElementById('fhm-name')?.disabled,
+        submitHidden: getComputedStyle(document.getElementById('fhm-submit-btn')).display === 'none',
+      }));
+      assert(
+        viewModalCheck.title === 'VIEW EVENT' &&
+        viewModalCheck.nameVal === `E2E_MailSuite_${RUN_ID}` &&
+        viewModalCheck.nameDisabled &&
+        viewModalCheck.submitHidden,
+        `Expected Card 4 View button to open read-only VIEW EVENT modal, got: ${JSON.stringify(viewModalCheck)}`
+      );
+      await bravo.page.click('#fh-create-modal button:has-text("Close")');
+      await bravo.page.waitForSelector('#fh-create-modal.open', { state: 'hidden', timeout: 4000 });
     });
 
     await test('8. Join Request E-Mail Notification to Event Owner (with Start Time)', async () => {

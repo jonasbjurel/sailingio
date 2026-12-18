@@ -435,14 +435,14 @@ router.post('/:id/invite', requireAuth, async (req: AuthRequest, res: Response) 
   if (targets.length > 0) {
     const t = targets[0];
     await query(`INSERT INTO group_invites (group_id, user_id, initiated_by, direction, status) VALUES ($1, $2, $3, 'invite', 'pending')`, [groupId, t.user_id, req.user!.userId]);
-    await sendRegisteredInviteEmail(t.email, t.alias, inviter, grp.name, grp.description || '', grp.start_time, url, { lat: t.home_lat, lon: t.home_lon, hometown: t.hometown });
+    await sendRegisteredInviteEmail(t.email, t.alias, inviter, grp.name, grp.description || '', grp.start_time, url, { lat: t.home_lat, lon: t.home_lon, hometown: t.hometown }, req.user!.email);
     res.status(201).json({ invited: true, referral: false });
     return;
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw)) { res.status(404).json({ error: 'Skipper not found. Enter a valid e-mail address to send a referral invite.' }); return; }
   const mail = raw.toLowerCase();
   await query(`INSERT INTO pending_email_referrals (group_id, invited_email, invited_by) VALUES ($1, $2, $3) ON CONFLICT (group_id, invited_email) DO UPDATE SET invited_by = EXCLUDED.invited_by, created_at = NOW()`, [groupId, mail, req.user!.userId]);
-  await sendReferralInviteEmail(mail, inviter, grp.name, grp.description || '', grp.start_time, `${url}&invite_email=${encodeURIComponent(mail)}`, { lat: inviterProf?.home_lat, lon: inviterProf?.home_lon, hometown: inviterProf?.hometown });
+  await sendReferralInviteEmail(mail, inviter, grp.name, grp.description || '', grp.start_time, `${url}&invite_email=${encodeURIComponent(mail)}`, { lat: inviterProf?.home_lat, lon: inviterProf?.home_lon, hometown: inviterProf?.hometown }, req.user!.email);
   res.status(201).json({ invited: true, referral: true });
 });
 
@@ -451,7 +451,7 @@ router.post('/:id/request-join', requireAuth, async (req: AuthRequest, res: Resp
   await query(`INSERT INTO group_invites (group_id, user_id, initiated_by, direction, status, message) VALUES ($1, $2, $2, 'request', 'pending', $3)`, [groupId, req.user!.userId, req.body?.message || '']);
   try {
     const r = (await query<{ event_name: string; start_time: string; owner_email: string; owner_alias: string; owner_hometown: string | null; owner_lat: number | null; owner_lon: number | null; req_alias: string; req_username: string }>(`SELECT sg.name AS event_name, sg.start_time, ou.email AS owner_email, op.alias AS owner_alias, op.hometown AS owner_hometown, op.home_lat AS owner_lat, op.home_lon AS owner_lon, rp.alias AS req_alias, rp.username AS req_username FROM sailing_groups sg JOIN users ou ON ou.id = sg.owner_id JOIN profiles op ON op.user_id = sg.owner_id JOIN profiles rp ON rp.user_id = $2 WHERE sg.id = $1`, [groupId, req.user!.userId]))[0];
-    if (r) await sendJoinRequestOwnerEmail(r.owner_email, r.owner_alias, r.req_alias, r.req_username, r.event_name, r.start_time, resolveFleetUrl(req), { lat: r.owner_lat, lon: r.owner_lon, hometown: r.owner_hometown });
+    if (r) await sendJoinRequestOwnerEmail(r.owner_email, r.owner_alias, r.req_alias, r.req_username, r.event_name, r.start_time, resolveFleetUrl(req), { lat: r.owner_lat, lon: r.owner_lon, hometown: r.owner_hometown }, req.user!.email);
   } catch (e) { console.error('Owner join email error:', e); }
   res.status(201).json({ requested: true });
 });
