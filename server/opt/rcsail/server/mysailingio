@@ -444,14 +444,12 @@ do_update() {
     else
       env_ip=$(hostname -I 2>/dev/null | awk '{print $1}')
     fi
-    node -e '
-      const fs = require("fs");
-      const [p, k, sec, ip] = process.argv.slice(1);
-      let s = fs.readFileSync(p, "utf8");
-      if (k && sec) s = s.replace(/^keys:\s*\n\s*[A-Za-z0-9_-]+:.*$/m, "keys:\n  " + k + ": " + sec);
-      if (ip) s = s.replace(/^\s*node_ip:.*$/m, "  node_ip: " + ip);
-      fs.writeFileSync(p, s, "utf8");
-    ' "${COMPOSE_DIR}/livekit.yaml" "${env_lk_key}" "${env_lk_sec}" "${env_ip}"
+    if [[ -n "$env_lk_key" && -n "$env_lk_sec" ]]; then
+      sed -i -E "/^keys:/{n;s/^  [A-Za-z0-9_-]+:.*/  ${env_lk_key}: ${env_lk_sec}/}" "${COMPOSE_DIR}/livekit.yaml"
+    fi
+    if [[ -n "$env_ip" ]]; then
+      sed -i -E "s/^  node_ip:.*/  node_ip: ${env_ip}/" "${COMPOSE_DIR}/livekit.yaml"
+    fi
   fi
   setup_test_bench
   cd "$COMPOSE_DIR" && docker compose up -d --build
