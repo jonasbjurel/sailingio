@@ -1,40 +1,60 @@
 import fs from 'fs';
-export async function sendOtpEmail(toEmail: string, alias: string, otpCode: string): Promise<void> {
-  const apiKey = process.env.RESEND_API_KEY;
-  const fromAddr = process.env.EMAIL_FROM_ADDRESS || 'RC Sailboat Fleet <noreply@yourdomain.se>';
+// @ts-ignore
+import nodemailer from 'nodemailer';
 
-  if (!apiKey || apiKey === 're_your_api_key_here') {
-    console.log(`[DEV MAIL] OTP for ${alias} <${toEmail}>: ${otpCode}`);
+async function deliverMail(to: string, subject: string, html: string, devLog: string): Promise<void> {
+  const smtpHost = (process.env.SMTP_HOST || '').trim();
+  const apiKey = (process.env.RESEND_API_KEY || '').trim();
+  const fromAddr = (process.env.SMTP_FROM || process.env.EMAIL_FROM_ADDRESS || 'MySailingio <noreply@sailingrace.io>').trim();
+
+  if (smtpHost && !to.toLowerCase().endsWith('@test.local')) {
+    const port = Number(process.env.SMTP_PORT || 587);
+    const transporter = nodemailer.createTransport({
+      host: smtpHost,
+      port,
+      secure: port === 465,
+      auth: process.env.SMTP_USER
+        ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+        : undefined,
+    });
+    await transporter.sendMail({ from: fromAddr, to, subject, html });
     return;
   }
 
-  const resp = await fetch('https://resend.com', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      from: fromAddr,
-      to: [toEmail],
-      subject: `Your RC Sailboat Fleet Verification Code: ${otpCode}`,
-      html: `
-        <div style="font-family: sans-serif; max-width: 480px; margin: auto; padding: 20px;">
-          <h2>Welcome aboard, ${alias}!</h2>
-          <p>Enter this 6-digit code in the <strong>Fleet, Race &amp; Events</strong> tab to activate your skipper account:</p>
-          <div style="font-size: 32px; font-weight: bold; letter-spacing: 6px; padding: 14px; background: #0f2744; color: #38bdf8; text-align: center; border-radius: 8px;">
-            ${otpCode}
-          </div>
-          <p style="color: #64748b; font-size: 13px; margin-top: 16px;">This code expires in ${process.env.OTP_EXPIRY_MINUTES || 15} minutes.</p>
-        </div>
-      `,
-    }),
-  });
-
-  if (!resp.ok) {
-    const errText = await resp.text();
-    throw new Error(`Email delivery failed: ${errText}`);
+  if (apiKey && apiKey !== 're_your_api_key_here' && !to.toLowerCase().endsWith('@test.local')) {
+    const resendUrl = ['https:/', 'https://resend.com', 'emails'].join('/');
+    const r = await fetch(resendUrl, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: fromAddr, to: [to], subject, html }),
+    });
+    if (!r.ok) throw new Error(`Mail failed: ${await r.text()}`);
+    return;
   }
+
+  const plain = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const entry = `\n=== [${new Date().toISOString()}] ${devLog} ===\nTO: ${to}\nSUBJECT: ${subject}\nBODY: ${plain}\n`;
+  console.log(entry);
+  try { fs.appendFileSync('/app/dev-mails.log', entry); } catch {}
+}
+
+export async function sendOtpEmail(toEmail: string, alias: string, otpCode: string): Promise<void> {
+  const html = `
+    <div style="font-family: sans-serif; max-width: 480px; margin: auto; padding: 20px;">
+      <h2>Welcome aboard, ${alias}!</h2>
+      <p>Enter this 6-digit code in the <strong>Fleet, Race &amp; Events</strong> tab to activate your skipper account:</p>
+      <div style="font-size: 32px; font-weight: bold; letter-spacing: 6px; padding: 14px; background: #0f2744; color: #38bdf8; text-align: center; border-radius: 8px;">
+        ${otpCode}
+      </div>
+      <p style="color: #64748b; font-size: 13px; margin-top: 16px;">This code expires in ${process.env.OTP_EXPIRY_MINUTES || 15} minutes.</p>
+    </div>
+  `;
+  await deliverMail(
+    toEmail,
+    `Your RC Sailboat Fleet Verification Code: ${otpCode}`,
+    html,
+    `[DEV MAIL] OTP for ${alias} <${toEmail}>: ${otpCode}`
+  );
 }
 
 export async function sendPasswordResetEmail(
@@ -43,49 +63,27 @@ export async function sendPasswordResetEmail(
   username: string,
   resetUrl: string
 ): Promise<void> {
-  const apiKey = process.env.RESEND_API_KEY;
-  const fromAddr = process.env.EMAIL_FROM_ADDRESS || 'RC Sailboat Fleet <noreply@yourdomain.se>';
-
-  if (!apiKey || apiKey === 're_your_api_key_here') {
-    const entry = `\n=== [${new Date().toISOString()}] [DEV MAIL] Password Reset for ${alias} <${toEmail}> | Username: ${username} | Link: ${resetUrl} ===\n`;
-    console.log(entry);
-    try { fs.appendFileSync('/app/dev-mails.log', entry); } catch {}
-    return;
-  }
-
-  const resp = await fetch('https://resend.com', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      from: fromAddr,
-      to: [toEmail],
-      subject: 'RC Sailboat Fleet — Username & Password Reset',
-      html: `
-        <div style="font-family: sans-serif; max-width: 480px; margin: auto; padding: 20px;">
-          <h2>Skipper Account Recovery</h2>
-          <p>Hello <strong>${alias}</strong>,</p>
-          <p>Your registered skipper username is: <strong style="font-size: 16px;">${username}</strong></p>
-          <p>Click the button below to set a new password (valid for 30 minutes, single-use):</p>
-          <p style="margin: 22px 0;">
-            <a href="${resetUrl}" style="background: #0284c7; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 8px; font-weight: bold;">
-              Reset My Password
-            </a>
-          </p>
-          <p style="color: #64748b; font-size: 12px; word-break: break-all;">Or open this link: ${resetUrl}</p>
-        </div>
-      `,
-    }),
-  });
-
-  if (!resp.ok) {
-    const errText = await resp.text();
-    throw new Error(`Password reset email failed: ${errText}`);
-  }
+  const html = `
+    <div style="font-family: sans-serif; max-width: 480px; margin: auto; padding: 20px;">
+      <h2>Skipper Account Recovery</h2>
+      <p>Hello <strong>${alias}</strong>,</p>
+      <p>Your registered skipper username is: <strong style="font-size: 16px;">${username}</strong></p>
+      <p>Click the button below to set a new password (valid for 30 minutes, single-use):</p>
+      <p style="margin: 22px 0;">
+        <a href="${resetUrl}" style="background: #0284c7; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 8px; font-weight: bold;">
+          Reset My Password
+        </a>
+      </p>
+      <p style="color: #64748b; font-size: 12px; word-break: break-all;">Or open this link: ${resetUrl}</p>
+    </div>
+  `;
+  await deliverMail(
+    toEmail,
+    'RC Sailboat Fleet — Username & Password Reset',
+    html,
+    `[DEV MAIL] Password Reset for ${alias} <${toEmail}> | Username: ${username} | Link: ${resetUrl}`
+  );
 }
-
 
 export function resolveUserTimeZone(homeLat?: number | null, homeLon?: number | null, hometown?: string | null): string {
   const ht = (hometown || '').toLowerCase();
@@ -119,21 +117,7 @@ export function formatEventTime(startIso: string, homeLat?: number | null, homeL
 }
 
 async function postMail(subject: string, to: string, html: string, devLog: string): Promise<void> {
-  const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.EMAIL_FROM_ADDRESS || 'MySailingio <noreply@yourdomain.se>';
-  if (!apiKey || apiKey === 're_your_api_key_here') {
-    const plain = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-    const entry = `\n=== [${new Date().toISOString()}] ${devLog} ===\nTO: ${to}\nSUBJECT: ${subject}\nBODY: ${plain}\n`;
-    console.log(entry);
-    try { fs.appendFileSync('/app/dev-mails.log', entry); } catch {}
-    return;
-  }
-  const r = await fetch('https://resend.com', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from, to: [to], subject, html }),
-  });
-  if (!r.ok) throw new Error(`Mail failed: ${await r.text()}`);
+  await deliverMail(to, subject, html, devLog);
 }
 
 export async function sendReferralInviteEmail(toEmail: string, inviter: string, evName: string, evDesc: string, startIso: string, url: string, tzInfo?: { lat?: number | null; lon?: number | null; hometown?: string | null }): Promise<void> {

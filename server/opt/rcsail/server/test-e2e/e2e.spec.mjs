@@ -1553,6 +1553,60 @@ async function cleanup() {
       await alpha.page.click('#tab-fleet');
       await alpha.page.selectOption('#fh-active-select', '');
     });
+
+    await test('30. CLI Mail Commands (--send-referral, --send-invite, --send-join-request, --event-reminder) via @test.local', async () => {
+      const cliBin = fs.existsSync('/opt/rcsail/server/mysailingio')
+        ? '/opt/rcsail/server/mysailingio'
+        : path.resolve(__dirname, '../mysailingio');
+      const cliEvName = `E2E_CliMail_${RUN_ID}`;
+      const startIso = new Date(Date.now() + 95 * 60 * 1000).toISOString();
+
+      await alpha.page.click('#tab-fleet');
+      await alpha.page.click('button:has-text("+ Create Event...")');
+      await alpha.page.waitForSelector('#fh-create-modal.open', { timeout: 4000 });
+      await alpha.page.fill('#fhm-name', cliEvName);
+      await alpha.page.selectOption('#fhm-group-type', 'casual');
+      await alpha.page.selectOption('#fhm-mode', 'sim');
+      await alpha.page.click('#fh-create-modal button[onclick*="submitCreateModal"]');
+      await alpha.page.waitForSelector('#fh-create-modal.open', { state: 'hidden', timeout: 5000 });
+
+      const evId = psql(`SELECT id FROM sailing_groups WHERE name = '${cliEvName}' LIMIT 1;`);
+      assert(evId.length > 0, 'Created event for CLI mail commands test');
+      psql(`UPDATE sailing_groups SET start_time = '${startIso}' WHERE id = '${evId}';`);
+
+      const readDevLog = () => execSync('docker compose exec -T api sh -c "cat /app/dev-mails.log 2>/dev/null || true"', {
+        cwd: '/opt/rcsail',
+        encoding: 'utf8'
+      });
+
+      // 1) --send-referral <@test.local>
+      const refMail = `cli_ref_${RUN_ID}@test.local`;
+      execSync(`bash "${cliBin}" --send-referral "${refMail}"`, { stdio: 'pipe' });
+      let mailLog = readDevLog();
+      assert(mailLog.includes(`[DEV MAIL] CLI Referral to <${refMail}>`),
+        `Expected CLI Referral entry in dev-mails.log for ${refMail}`);
+
+      // 2) --send-invite --event <evId> --user <bravo.userId> & --mail <unreg@test.local>
+      execSync(`bash "${cliBin}" --send-invite --event "${evId}" --user "${bravo.userId}"`, { stdio: 'pipe' });
+      const regInvCount = psql(`SELECT COUNT(*) FROM group_invites WHERE group_id = '${evId}' AND user_id = '${bravo.userId}' AND direction = 'invite' AND status = 'pending';`);
+      assert(Number(regInvCount) >= 1, 'CLI --send-invite --user inserted pending group_invites row');
+
+      const unregMail = `cli_unreg_${RUN_ID}@test.local`;
+      execSync(`bash "${cliBin}" --send-invite --event "${evId}" --mail "${unregMail}"`, { stdio: 'pipe' });
+      const unregRefCount = psql(`SELECT COUNT(*) FROM pending_email_referrals WHERE group_id = '${evId}' AND invited_email = '${unregMail}';`);
+      assert(Number(unregRefCount) >= 1, 'CLI --send-invite --mail inserted pending_email_referrals row');
+
+      // 3) --send-join-request --event <evId> --user <spec.userId>
+      execSync(`bash "${cliBin}" --send-join-request --event "${evId}" --user "${spec.userId}"`, { stdio: 'pipe' });
+      const joinReqCount = psql(`SELECT COUNT(*) FROM group_invites WHERE group_id = '${evId}' AND user_id = '${spec.userId}' AND direction = 'request' AND status = 'pending';`);
+      assert(Number(joinReqCount) >= 1, 'CLI --send-join-request inserted pending join request row');
+
+      // 4) --event-reminder --event <evId> --user <alpha.userId>
+      execSync(`bash "${cliBin}" --event-reminder --event "${evId}" --user "${alpha.userId}"`, { stdio: 'pipe' });
+      mailLog = readDevLog();
+      assert(mailLog.includes(`for "${cliEvName}"`) && mailLog.includes('Reminder (in 1 hour'),
+        `Expected immediate event reminder with remaining time in dev-mails.log`);
+    });
   } finally {
     await browser.close();
     await cleanup();

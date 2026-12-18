@@ -36,6 +36,7 @@ router.post('/register', authLimiter, async (req, res: Response) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+      await client.query("DELETE FROM users WHERE is_verified = false AND created_at < NOW() - INTERVAL '24 hours'");
 
     const existingUser = await client.query(
       'SELECT id, is_verified FROM users WHERE email = $1',
@@ -400,5 +401,9 @@ router.delete('/me', requireAuth, async (req: AuthRequest, res: Response) => {
     client.release();
   }
 });
+
+setInterval(() => {
+  query("DELETE FROM users WHERE is_verified = false AND created_at < NOW() - INTERVAL '24 hours'").catch(() => {});
+}, 60 * 60 * 1000).unref();
 
 export default router;

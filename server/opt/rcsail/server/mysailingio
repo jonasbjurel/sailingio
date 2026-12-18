@@ -23,6 +23,10 @@ ACTION=""
 SERVICE_ARG=""
 USER_ARG=""
 EVENT_ARG=""
+REFERRAL_EMAIL=""
+INVITE_EVENT=""
+INVITE_MAIL=""
+INVITE_USER=""
 RESTORE_ARG=""
 
 SUPERVISE_ACTION=""
@@ -39,7 +43,10 @@ usage() {
   echo "mysailingio — Server Administration CLI"
   echo "  mysailingio --install [--version stable|dev|experimental|<commitId>] [--repo <github_url>]"
   echo "  mysailingio --update  [--version stable|dev|experimental|<commitId>]"
-  echo "  mysailingio --list-users | --list-events"
+  echo "  mysailingio --list-users | --list-events | --send-referral <email>"
+  echo "  mysailingio --send-invite --event <name|uuid> (--mail <email> | --user <user-id>)"
+  echo "  mysailingio --send-join-request --event <name|uuid> (--user <user-id> | --mail <email>)"
+  echo "  mysailingio --event-reminder --event <name|uuid> [--user <user-id> | --mail <email>]"
   echo "  mysailingio --delete-user <email|alias> | --delete-event <name|uuid>"
   echo "  mysailingio --restore [timestamp|sql_file]"
   echo "  mysailingio --supervise <start|stop> [--mailto <email>] [--consecutive <N>] [--interval <minutes>]"
@@ -711,7 +718,7 @@ do_delete_event() {
   [[ -n "$target" ]] || { red "No event specified."; exit 1; }
 
   cd "$APP_DIR"
-  local esc_target="${target//'/''}"
+  local esc_target="${target//\'/\'\'}"
   local event_info
   event_info=$(docker compose exec -T postgres psql -U rcsail -d rcsail -t -A -F '|' -c "
     SELECT g.id, g.name, g.group_type, COALESCE(p.alias, u.email, '-')
@@ -750,7 +757,7 @@ do_delete_user() {
   [[ -n "$target" ]] || { red "No user specified."; exit 1; }
 
   cd "$APP_DIR"
-  local esc_target="${target//'/''}"
+  local esc_target="${target//\'/\'\'}"
   local user_info
   user_info=$(docker compose exec -T postgres psql -U rcsail -d rcsail -t -A -F '|' -c "
     SELECT u.id, u.email, COALESCE(p.alias, '-')
@@ -778,6 +785,391 @@ do_delete_user() {
     DELETE FROM users WHERE id = '${uid}';
   "
   green "Deleted user ${uemail} (${ualias})."
+}
+
+do_send_referral() {
+  [[ -d "$APP_DIR" ]] || { red "Not installed at ${APP_DIR}"; exit 1; }
+  local target="${REFERRAL_EMAIL}"
+  [[ -z "$target" ]] && target=$(prompt_val "Enter email address to send MySailingio referral" "")
+  [[ "$target" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || { red "Invalid email address: ${target}"; exit 1; }
+
+  cd "$COMPOSE_DIR"
+  local esc_email="${target//\'/\'\'}"
+  local existing
+  existing=$(docker compose exec -T postgres psql -U rcsail -d rcsail -t -A -c "
+    SELECT email FROM users WHERE LOWER(email) = LOWER('${esc_email}') LIMIT 1;
+  " | tr -d '\r')
+
+  if [[ -n "$existing" ]]; then
+    warn "User '${existing}' is already registered on this server."
+    local cont
+    cont=$(prompt_val "Send invitation email anyway? (y/n)" "n")
+    [[ "$cont" =~ ^[Yy]$ ]] || { echo "Cancelled."; exit 0; }
+  fi
+
+  local site_addr="localhost"
+  if [[ -f "${COMPOSE_DIR}/.env" ]]; then
+    site_addr=$(grep -E '^SITE_ADDRESS=' "${COMPOSE_DIR}/.env" | cut -d= -f2- || echo "localhost")
+  fi
+  local join_url="https://${site_addr}/?invite_email=${target}"
+
+  cyan "Sending MySailingio referral email to ${target}..."
+  docker compose exec -T \
+    -e REF_TO="$target" \
+    -e REF_URL="$join_url" \
+    api node -e '
+      const fs = require("fs");
+      const nodemailer = require("nodemailer");
+      (async () => {
+        const to = process.env.REF_TO;
+        const url = process.env.REF_URL;
+        const subject = "You are Invited to MySailingio — Smart RC Sailboat Fleet & Racing";
+        const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;">
+          <h2>You are Invited to MySailingio!</h2>
+          <p>You have been invited to join <strong>MySailingio</strong> at <a href="${url}">${url}</a>.</p>
+          <h3>What is MySailingio?</h3>
+          <p><strong>MySailingio</strong> is a smart telemetry, autonomous autopilot, and multi-user fleet &amp; regatta platform for RC sailboats with live GPS chartplotting, regatta racing, and VHF audio.</p>
+          <h3>How to Get Started</h3>
+          <ol>
+            <li>Open <a href="${url}">${url}</a></li>
+            <li>Go to <strong>Fleet &rarr; 1. Skipper Account &rarr; Create Account</strong> and register with <code>${to}</code>.</li>
+            <li>Enter the 6-digit verification code sent to your email to activate your skipper account.</li>
+          </ol>
+        </div>`;
+        const smtpHost = (process.env.SMTP_HOST || "").trim();
+        const fromAddr = (process.env.SMTP_FROM || process.env.EMAIL_FROM_ADDRESS || "MySailingio <noreply@sailingrace.io>").trim();
+        if (smtpHost && !to.toLowerCase().endsWith("@test.local")) {
+          const port = Number(process.env.SMTP_PORT || 587);
+          const t = nodemailer.createTransport({
+            host: smtpHost,
+            port,
+            secure: port === 465,
+            auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined
+          });
+          await t.sendMail({ from: fromAddr, to, subject, html });
+        } else {
+          const entry = `\n=== [${new Date().toISOString()}] [DEV MAIL] CLI Referral to <${to}> -> ${url} ===\n`;
+          console.log(entry);
+          try { fs.appendFileSync("/app/dev-mails.log", entry); } catch {}
+        }
+      })().catch((e) => { console.error(e.message || e); process.exit(1); });
+    '
+  green "Referral email sent to ${target} (${join_url})."
+}
+
+do_send_invite() {
+  [[ -d "$APP_DIR" ]] || { red "Not installed at ${APP_DIR}"; exit 1; }
+  local ev_in="${INVITE_EVENT}"
+  [[ -z "$ev_in" ]] && ev_in=$(prompt_val "Enter event name or UUID" "")
+  [[ -n "$ev_in" ]] || { red "Missing --event <event>"; exit 1; }
+
+  local mail_in="${INVITE_MAIL}"
+  local user_in="${INVITE_USER}"
+  if [[ -z "$mail_in" && -z "$user_in" ]]; then
+    local who
+    who=$(prompt_val "Enter target email (--mail) or user ID/username (--user)" "")
+    if [[ "$who" == *"@"* ]]; then
+      mail_in="$who"
+    else
+      user_in="$who"
+    fi
+  fi
+  [[ -n "$mail_in" || -n "$user_in" ]] || { red "Specify --mail <email> or --user <user-id>"; exit 1; }
+
+  cd "$COMPOSE_DIR"
+  local esc_ev="${ev_in//\'/\'\'}"
+  local ev_row
+  ev_row=$(docker compose exec -T postgres psql -U rcsail -d rcsail -t -A -F '|' -c "
+    SELECT g.id, g.name, g.owner_id, u.email
+    FROM sailing_groups g
+    JOIN users u ON u.id = g.owner_id
+    WHERE g.id::text = '${esc_ev}'
+       OR LOWER(g.name) = LOWER('${esc_ev}')
+    ORDER BY g.start_time DESC
+    LIMIT 1;
+  " | tr -d '\r')
+
+  [[ -n "$ev_row" ]] || { red "Event not found matching: ${ev_in}"; exit 1; }
+  local eid ename owner_id owner_email
+  IFS='|' read -r eid ename owner_id owner_email <<< "$ev_row"
+
+  local target_val="$mail_in"
+  if [[ -z "$target_val" && -n "$user_in" ]]; then
+    local esc_u="${user_in//\'/\'\'}"
+    local resolved_u
+    resolved_u=$(docker compose exec -T postgres psql -U rcsail -d rcsail -t -A -c "
+      SELECT u.email
+      FROM users u
+      LEFT JOIN profiles p ON p.user_id = u.id
+      WHERE u.id::text = '${esc_u}'
+         OR LOWER(p.username) = LOWER('${esc_u}')
+         OR LOWER(p.alias) = LOWER('${esc_u}')
+         OR LOWER(u.email) = LOWER('${esc_u}')
+      LIMIT 1;
+    " | tr -d '\r')
+    [[ -n "$resolved_u" ]] || { red "User not found matching: ${user_in}"; exit 1; }
+    target_val="$resolved_u"
+  fi
+
+  cyan "Sending invite for '${ename}' (${eid}) to '${target_val}' as owner ${owner_email}..."
+  docker compose exec -T \
+    -e INV_GID="$eid" \
+    -e INV_UID="$owner_id" \
+    -e INV_UMAIL="$owner_email" \
+    -e INV_TARGET="$target_val" \
+    api node -e '
+      const jwt = require("jsonwebtoken");
+      (async () => {
+        const token = jwt.sign(
+          { userId: process.env.INV_UID, email: process.env.INV_UMAIL },
+          process.env.JWT_SECRET,
+          { expiresIn: "5m" }
+        );
+        const url = ["http:/", "127.0.0.1:3000", "api", "groups", process.env.INV_GID, "invite"].join("/");
+        const r = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + token
+          },
+          body: JSON.stringify({ target: process.env.INV_TARGET })
+        });
+        const body = await r.text();
+        if (!r.ok) {
+          console.error("Invite failed (" + r.status + "):", body);
+          process.exit(1);
+        }
+        console.log("API response:", body);
+      })().catch((e) => { console.error(e.message || e); process.exit(1); });
+    '
+  green "Invitation processed for '${target_val}' to event '${ename}'."
+}
+
+do_send_join_request() {
+  [[ -d "$APP_DIR" ]] || { red "Not installed at ${APP_DIR}"; exit 1; }
+  local ev_in="${INVITE_EVENT}"
+  [[ -z "$ev_in" ]] && ev_in=$(prompt_val "Enter event name or UUID" "")
+  [[ -n "$ev_in" ]] || { red "Missing --event <event>"; exit 1; }
+
+  local mail_in="${INVITE_MAIL}"
+  local user_in="${INVITE_USER}"
+  if [[ -z "$mail_in" && -z "$user_in" ]]; then
+    local who
+    who=$(prompt_val "Enter requesting skipper user ID/username (--user) or email (--mail)" "")
+    if [[ "$who" == *"@"* ]]; then
+      mail_in="$who"
+    else
+      user_in="$who"
+    fi
+  fi
+  [[ -n "$mail_in" || -n "$user_in" ]] || { red "Specify --user <user-id> or --mail <email>"; exit 1; }
+
+  cd "$COMPOSE_DIR"
+  local esc_ev="${ev_in//\'/\'\'}"
+  local ev_row
+  ev_row=$(docker compose exec -T postgres psql -U rcsail -d rcsail -t -A -F '|' -c "
+    SELECT id, name
+    FROM sailing_groups
+    WHERE id::text = '${esc_ev}'
+       OR LOWER(name) = LOWER('${esc_ev}')
+    ORDER BY start_time DESC
+    LIMIT 1;
+  " | tr -d '\r')
+
+  [[ -n "$ev_row" ]] || { red "Event not found matching: ${ev_in}"; exit 1; }
+  local eid ename
+  IFS='|' read -r eid ename <<< "$ev_row"
+
+  local lookup_val="${mail_in:-$user_in}"
+  local esc_u="${lookup_val//\'/\'\'}"
+  local user_row
+  user_row=$(docker compose exec -T postgres psql -U rcsail -d rcsail -t -A -F '|' -c "
+    SELECT u.id, u.email
+    FROM users u
+    LEFT JOIN profiles p ON p.user_id = u.id
+    WHERE u.id::text = '${esc_u}'
+       OR LOWER(u.email) = LOWER('${esc_u}')
+       OR LOWER(p.username) = LOWER('${esc_u}')
+       OR LOWER(p.alias) = LOWER('${esc_u}')
+    LIMIT 1;
+  " | tr -d '\r')
+
+  [[ -n "$user_row" ]] || { red "Registered skipper not found matching: ${lookup_val}"; exit 1; }
+  local uid uemail
+  IFS='|' read -r uid uemail <<< "$user_row"
+
+  cyan "Sending join request for '${ename}' (${eid}) as skipper '${uemail}' (${uid})..."
+  docker compose exec -T \
+    -e REQ_GID="$eid" \
+    -e REQ_UID="$uid" \
+    -e REQ_UMAIL="$uemail" \
+    api node -e '
+      const jwt = require("jsonwebtoken");
+      (async () => {
+        const token = jwt.sign(
+          { userId: process.env.REQ_UID, email: process.env.REQ_UMAIL },
+          process.env.JWT_SECRET,
+          { expiresIn: "5m" }
+        );
+        const url = ["http:/", "127.0.0.1:3000", "api", "groups", process.env.REQ_GID, "request-join"].join("/");
+        const r = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + token
+          }
+        });
+        const body = await r.text();
+        if (!r.ok) {
+          console.error("Join request failed (" + r.status + "):", body);
+          process.exit(1);
+        }
+        console.log("API response:", body);
+      })().catch((e) => { console.error(e.message || e); process.exit(1); });
+    '
+  green "Join request submitted by '${uemail}' for event '${ename}'."
+}
+
+do_event_reminder() {
+  [[ -d "$APP_DIR" ]] || { red "Not installed at ${APP_DIR}"; exit 1; }
+  local ev_in="${INVITE_EVENT}"
+  [[ -z "$ev_in" ]] && ev_in=$(prompt_val "Enter event name or UUID" "")
+  [[ -n "$ev_in" ]] || { red "Missing --event <event>"; exit 1; }
+
+  cd "$COMPOSE_DIR"
+  local esc_ev="${ev_in//\'/\'\'}"
+  local ev_row
+  ev_row=$(docker compose exec -T postgres psql -U rcsail -d rcsail -t -A -F '|' -c "
+    SELECT id, name, COALESCE(description, ''), COALESCE(to_char(start_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '')
+    FROM sailing_groups
+    WHERE id::text = '${esc_ev}'
+       OR LOWER(name) = LOWER('${esc_ev}')
+    ORDER BY start_time DESC
+    LIMIT 1;
+  " | tr -d '\r')
+
+  [[ -n "$ev_row" ]] || { red "Event not found matching: ${ev_in}"; exit 1; }
+  local eid ename edesc estart
+  IFS='|' read -r eid ename edesc estart <<< "$ev_row"
+  [[ -n "$estart" ]] || { red "Event '${ename}' does not have a scheduled start time."; exit 1; }
+
+  local mail_in="${INVITE_MAIL}"
+  local user_in="${INVITE_USER}"
+  local recipients_json=""
+
+  if [[ -n "$mail_in" || -n "$user_in" ]]; then
+    local lookup_val="${mail_in:-$user_in}"
+    local esc_u="${lookup_val//\'/\'\'}"
+    local u_row
+    u_row=$(docker compose exec -T postgres psql -U rcsail -d rcsail -t -A -F '|' -c "
+      SELECT u.email, COALESCE(p.alias, split_part(u.email, '@', 1)), COALESCE(p.hometown, ''), COALESCE(p.home_lat::text, ''), COALESCE(p.home_lon::text, '')
+      FROM users u
+      LEFT JOIN profiles p ON p.user_id = u.id
+      WHERE u.id::text = '${esc_u}'
+         OR LOWER(u.email) = LOWER('${esc_u}')
+         OR LOWER(p.username) = LOWER('${esc_u}')
+         OR LOWER(p.alias) = LOWER('${esc_u}')
+      LIMIT 1;
+    " | tr -d '\r')
+
+    if [[ -n "$u_row" ]]; then
+      local r_email r_alias r_ht r_lat r_lon
+      IFS='|' read -r r_email r_alias r_ht r_lat r_lon <<< "$u_row"
+      recipients_json=$(jq -nc --arg e "$r_email" --arg a "$r_alias" --arg h "$r_ht" --arg la "$r_lat" --arg lo "$r_lon"         '[{email:$e, alias:$a, hometown:($h|if .=="" then null else . end), lat:($la|if .=="" then null else tonumber end), lon:($lo|if .=="" then null else tonumber end)}]')
+    elif [[ -n "$mail_in" ]]; then
+      recipients_json=$(jq -nc --arg e "$mail_in" --arg a "${mail_in%%@*}"         '[{email:$e, alias:$a, hometown:null, lat:null, lon:null}]')
+    else
+      red "User not found matching: ${user_in}"
+      exit 1
+    fi
+  else
+    recipients_json=$(docker compose exec -T postgres psql -U rcsail -d rcsail -t -A -c "
+      SELECT COALESCE(json_agg(json_build_object(
+        'email', u.email,
+        'alias', COALESCE(p.alias, split_part(u.email, '@', 1)),
+        'hometown', p.hometown,
+        'lat', p.home_lat,
+        'lon', p.home_lon
+      )), '[]'::json)::text
+      FROM group_members gm
+      JOIN users u ON u.id = gm.user_id
+      LEFT JOIN profiles p ON p.user_id = u.id
+      WHERE gm.group_id = '${eid}';
+    " | tr -d '\r')
+  fi
+
+  local site_addr="localhost"
+  if [[ -f "${COMPOSE_DIR}/.env" ]]; then
+    site_addr=$(grep -E '^SITE_ADDRESS=' "${COMPOSE_DIR}/.env" | cut -d= -f2- || echo "localhost")
+  fi
+  local fleet_url="https://${site_addr}/?tab=fleet"
+
+  cyan "Sending immediate event reminder for '${ename}' (start: ${estart})..."
+  docker compose exec -T \
+    -e REM_NAME="$ename" \
+    -e REM_DESC="$edesc" \
+    -e REM_START="$estart" \
+    -e REM_URL="$fleet_url" \
+    -e REM_RECIPS="$recipients_json" \
+    api node --input-type=module -e '
+      import fs from "fs";
+      import nodemailer from "nodemailer";
+      import { formatEventTime } from "./dist/mailer.js";
+
+      const evName = process.env.REM_NAME;
+      const evDesc = process.env.REM_DESC || "";
+      const startIso = process.env.REM_START;
+      const url = process.env.REM_URL;
+      const recips = JSON.parse(process.env.REM_RECIPS || "[]");
+
+      if (!recips.length) {
+        console.error("No recipients found for this event.");
+        process.exit(1);
+      }
+
+      const diffMs = new Date(startIso).getTime() - Date.now();
+      let leftPhrase = "shortly";
+      if (diffMs > 60000) {
+        const totalMins = Math.round(diffMs / 60000);
+        const days = Math.floor(totalMins / 1440);
+        const hrs = Math.floor((totalMins % 1440) / 60);
+        const mins = totalMins % 60;
+        const parts = [];
+        if (days > 0) parts.push(days + (days === 1 ? " day" : " days"));
+        if (hrs > 0) parts.push(hrs + (hrs === 1 ? " hour" : " hours"));
+        if (mins > 0 && days === 0) parts.push(mins + (mins === 1 ? " minute" : " minutes"));
+        leftPhrase = "in " + parts.join(" and ");
+      } else if (diffMs <= 0) {
+        leftPhrase = "now (race window open)";
+      }
+
+      const smtpHost = (process.env.SMTP_HOST || "").trim();
+      const fromAddr = (process.env.SMTP_FROM || process.env.EMAIL_FROM_ADDRESS || "MySailingio <noreply@sailingrace.io>").trim();
+      const transporter = smtpHost
+        ? nodemailer.createTransport({
+            host: smtpHost,
+            port: Number(process.env.SMTP_PORT || 587),
+            secure: Number(process.env.SMTP_PORT || 587) === 465,
+            auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined
+          })
+        : null;
+
+      for (const r of recips) {
+        const dt = formatEventTime(startIso, r.lat, r.lon, r.hometown);
+        const d = evDesc ? `<p style="background:#f1f5f9;padding:10px;border-radius:6px;">${evDesc}</p>` : "";
+        const subject = `Reminder: "${evName}" starts ${leftPhrase}!`;
+        const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;"><h2>Race Reminder</h2><p>Ahoy <strong>${r.alias}</strong>, <strong>${evName}</strong> starts <strong>${leftPhrase}</strong> (${dt}).</p>${d}<p><a href="${url}">Open Fleet Hub</a> to connect telemetry &amp; VHF.</p></div>`;
+        if (transporter && !r.email.toLowerCase().endsWith("@test.local")) {
+          await transporter.sendMail({ from: fromAddr, to: r.email, subject, html });
+        } else {
+          const entry = `\n=== [${new Date().toISOString()}] [DEV MAIL] Reminder (${leftPhrase}) to <${r.email}> for "${evName}" ===\n`;
+          console.log(entry);
+          try { fs.appendFileSync("/app/dev-mails.log", entry); } catch {}
+        }
+        console.log("Sent reminder (" + leftPhrase + ") -> " + r.email);
+      }
+    '
+  green "Immediate event reminder sent for '${ename}'."
 }
 
 do_reconfigure() {
@@ -855,6 +1247,13 @@ while [[ $# -gt 0 ]]; do
     --restore)     ACTION="restore"; RESTORE_ARG="${2:-}"; [[ -n "${2:-}" && "${2:0:2}" != "--" ]] && shift; shift ;;
     --delete-user) ACTION="delete_user"; USER_ARG="${2:-}"; [[ -n "${2:-}" && "${2:0:2}" != "--" ]] && shift; shift ;;
     --delete-event) ACTION="delete_event"; EVENT_ARG="${2:-}"; [[ -n "${2:-}" && "${2:0:2}" != "--" ]] && shift; shift ;;
+    --send-referral|--send-referal) ACTION="send_referral"; REFERRAL_EMAIL="${2:-}"; [[ -n "${2:-}" && "${2:0:2}" != "--" ]] && shift; shift ;;
+    --send-invite)       ACTION="send_invite"; [[ -n "${2:-}" && "${2:0:2}" != "--" ]] && { INVITE_EVENT="$2"; shift; }; shift ;;
+    --send-join-request) ACTION="send_join_request"; [[ -n "${2:-}" && "${2:0:2}" != "--" ]] && { INVITE_EVENT="$2"; shift; }; shift ;;
+    --event-reminder)    ACTION="event_reminder"; [[ -n "${2:-}" && "${2:0:2}" != "--" ]] && { INVITE_EVENT="$2"; shift; }; shift ;;
+    --event)       INVITE_EVENT="${2:?Missing value for --event}"; shift 2 ;;
+    --mail)        INVITE_MAIL="${2:?Missing value for --mail}"; shift 2 ;;
+    --user)        INVITE_USER="${2:?Missing value for --user}"; shift 2 ;;
     --reconfigure) ACTION="reconfigure"; shift ;;
     --reset|--factory-reset) ACTION="reset"; shift ;;
     --uninstall) ACTION="uninstall"; shift ;;
@@ -886,6 +1285,10 @@ case "$ACTION" in
   restore)      do_restore ;;
   delete_user)  do_delete_user ;;
   delete_event) do_delete_event ;;
+  send_referral) do_send_referral ;;
+  send_invite)       do_send_invite ;;
+  send_join_request) do_send_join_request ;;
+  event_reminder)    do_event_reminder ;;
   reset)     do_reset ;;
   uninstall) do_uninstall ;;
   *)         usage; exit 1 ;;
