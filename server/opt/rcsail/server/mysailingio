@@ -9,7 +9,10 @@ COMPOSE_DIR="$APP_DIR"
 BACKUP_DIR="/var/backups/mysailingio"
 SUPERVISE_PID_FILE="${BACKUP_DIR}/mysailingio-supervise.pid"
 SUPERVISE_LOG_FILE="${BACKUP_DIR}/mysailingio-supervise.log"
-DEFAULT_REPO="https://github.com"
+ORIGINAL_ARGS=("$@")
+GH_HOST="github.com"
+GH_PATH="jonasbjurel/sailingio.git"
+DEFAULT_REPO="https://${GH_HOST}/${GH_PATH}"
 STABLE_BRANCH="release"
 DEV_BRANCH="main"
 EXPERIMENTAL_BRANCH="experimental"
@@ -64,17 +67,17 @@ install_dependencies() {
   if [[ "$DISTRO_ID" =~ ^(ubuntu|debian|raspbian|linuxmint|pop)$ ]] || [[ "$DISTRO_LIKE" =~ debian ]]; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -y
-    apt-get install -y ca-certificates curl gnupg git openssl jq ufw chromium nodejs npm
+    apt-get install -y ca-certificates curl gnupg git rsync sudo openssl jq ufw chromium nodejs npm
     command -v docker >/dev/null 2>&1 || curl -fsSL https://docker.com | sh
     apt-get install -y docker-compose-plugin || true
     systemctl enable --now docker
   elif [[ "$DISTRO_ID" =~ ^(fedora|rhel|centos|rocky|almalinux)$ ]] || [[ "$DISTRO_LIKE" =~ (rhel|fedora) ]]; then
     PKG_MGR="dnf"; command -v dnf >/dev/null 2>&1 || PKG_MGR="yum"
-    $PKG_MGR install -y ca-certificates curl git openssl jq firewalld chromium nodejs npm
+    $PKG_MGR install -y ca-certificates curl git rsync sudo openssl jq firewalld chromium nodejs npm
     command -v docker >/dev/null 2>&1 || curl -fsSL https://docker.com | sh
     systemctl enable --now docker firewalld
   elif [[ "$DISTRO_ID" =~ ^(arch|manjaro|endeavouros)$ ]] || [[ "$DISTRO_LIKE" =~ arch ]]; then
-    pacman -Sy --noconfirm ca-certificates curl git openssl jq docker docker-compose ufw chromium nodejs npm
+    pacman -Sy --noconfirm ca-certificates curl git rsync sudo openssl jq docker docker-compose ufw chromium nodejs npm
     systemctl enable --now docker
   else
     warn "Generic Linux fallback for ${DISTRO_ID}..."
@@ -126,6 +129,32 @@ setup_service_user() {
   green "Granted ${SERVICE_USER} docker group access and ownership of ${APP_DIR} & ${BACKUP_DIR}."
 }
 
+drop_to_service_user() {
+  id "$SERVICE_USER" >/dev/null 2>&1 || { red "Service user '${SERVICE_USER}' does not exist. Run: sudo mysailingio --install"; exit 1; }
+  if [[ "$(id -un)" != "$SERVICE_USER" ]]; then
+    if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+      chown -R "${SERVICE_USER}:${SERVICE_USER}" "$APP_DIR" "$BACKUP_DIR" 2>/dev/null || true
+      local target_bin="$0"
+      if ! sudo -u "$SERVICE_USER" test -x "$target_bin" 2>/dev/null; then
+        if [[ -x "${APP_DIR}/server/mysailingio" ]]; then
+          target_bin="${APP_DIR}/server/mysailingio"
+        elif [[ -x "/usr/local/bin/mysailingio" ]]; then
+          target_bin="/usr/local/bin/mysailingio"
+        else
+          target_bin="/tmp/mysailingio_run_$"
+          cp -f "$0" "$target_bin"
+          chown "${SERVICE_USER}:${SERVICE_USER}" "$target_bin"
+          chmod 755 "$target_bin"
+        fi
+      fi
+      exec sudo -u "$SERVICE_USER" -H "$target_bin" "${ORIGINAL_ARGS[@]}"
+    else
+      red "Please run as '${SERVICE_USER}' (su - ${SERVICE_USER}) or via sudo."
+      exit 1
+    fi
+  fi
+}
+
 setup_test_bench() {
   local td="${COMPOSE_DIR}/test-e2e"; [[ ! -f "$td/package.json" && -f "${APP_DIR}/server/test-e2e/package.json" ]] && td="${APP_DIR}/server/test-e2e"
   if [[ -f "$td/package.json" ]]; then
@@ -140,20 +169,50 @@ setup_test_bench() {
   fi
 }
 
-checkout_version() {
-  local target_ver="$1"
-  cd "$APP_DIR"
-  git fetch --all --tags --prune
-  if [[ "$target_ver" == "stable" ]]; then
-    git checkout "$STABLE_BRANCH" && git pull --ff-only origin "$STABLE_BRANCH"
-  elif [[ "$target_ver" == "dev" ]]; then
-    git checkout "$DEV_BRANCH" && git pull --ff-only origin "$DEV_BRANCH"
-  elif [[ "$target_ver" == "experimental" ]]; then
-    git checkout "$EXPERIMENTAL_BRANCH" && git pull --ff-only origin "$EXPERIMENTAL_BRANCH"
+sync_repo_version() {
+  local repo_url="$1"
+  local target_ver="$2"
+  local target_branch=""
+  case "$target_ver" in
+    stable)       target_branch="$STABLE_BRANCH" ;;
+    experimental) target_branch="$EXPERIMENTAL_BRANCH" ;;
+    dev)          target_branch="$DEV_BRANCH" ;;
+    *)            target_branch="" ;;
+  esac
+
+  local tmp_dir
+  tmp_dir=$(mktemp -d /tmp/mysailingio_src.XXXXXX)
+  trap "rm -rf '$tmp_dir'" RETURN
+
+  if [[ -n "$target_branch" ]]; then
+    cyan "Fetching tip of branch '${target_branch}' (version: ${target_ver}) from ${repo_url}..."
+    git clone --depth 1 --branch "$target_branch" --single-branch "$repo_url" "$tmp_dir"
   else
-    git checkout "$target_ver"
+    cyan "Fetching commit/ref '${target_ver}' from ${repo_url}..."
+    git clone "$repo_url" "$tmp_dir"
+    (cd "$tmp_dir" && git fetch --all --tags && git checkout --detach "$target_ver")
   fi
-  green "Checked out: $(git rev-parse --short HEAD)"
+
+  local src_sub="${tmp_dir}/server/opt/rcsail"
+  [[ -d "$src_sub" ]] || { red "Subdirectory server/opt/rcsail not found in repository."; exit 1; }
+
+  local short_sha
+  short_sha=$(cd "$tmp_dir" && git rev-parse --short HEAD)
+
+  mkdir -p "$APP_DIR"
+  rsync -a --delete \
+    --exclude='.env' \
+    --exclude='.deployed_ref' \
+    --exclude='.deployed_repo' \
+    --exclude='backups/' \
+    --exclude='*.bak_*' \
+    --exclude='node_modules/' \
+    --exclude='dist/' \
+    "${src_sub}/" "${APP_DIR}/"
+
+  echo "$short_sha" > "${APP_DIR}/.deployed_ref"
+  echo "$repo_url" > "${APP_DIR}/.deployed_repo"
+  green "Synced server/opt/rcsail (${target_ver} @ ${short_sha}) -> ${APP_DIR}"
 }
 
 prompt_val() {
@@ -299,8 +358,10 @@ CADDYEOF
 
 refresh_cli_link() {
   if [[ -f "${APP_DIR}/server/mysailingio" ]]; then
-    chmod +x "${COMPOSE_DIR}/mysailingio"
-    ln -sf "${COMPOSE_DIR}/mysailingio" /usr/local/bin/mysailingio
+    chmod +x "${APP_DIR}/server/mysailingio"
+    if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+      ln -sf "${APP_DIR}/server/mysailingio" /usr/local/bin/mysailingio
+    fi
   fi
 }
 
@@ -322,35 +383,47 @@ do_install() {
   configure_firewall
   setup_service_user
   [[ -z "$REPO_URL" ]] && REPO_URL=$(prompt_val "GitHub Repository URL" "$DEFAULT_REPO")
-  if [[ -d "${APP_DIR}/.git" ]]; then
-    do_backup
-  else
-    sudo -u "$SERVICE_USER" git clone "$REPO_URL" "$APP_DIR"
+  local inst_bin="/tmp/mysailingio_install_$"
+  cp -f "$0" "$inst_bin"
+  chown "${SERVICE_USER}:${SERVICE_USER}" "$inst_bin"
+  chmod 755 "$inst_bin"
+  if [[ -f "${APP_DIR}/docker-compose.yml" || -f "${APP_DIR}/server/docker-compose.yml" ]]; then
+    sudo -u "$SERVICE_USER" -H "$inst_bin" --backup
   fi
-  sudo -u "$SERVICE_USER" bash -c "cd '$APP_DIR' && git fetch --all --tags --prune"
-  checkout_version "$VERSION_REF"
+  sudo -u "$SERVICE_USER" -H "$inst_bin" --internal-sync "$REPO_URL" "$VERSION_REF"
+  rm -f "$inst_bin"
   refresh_cli_link
-  run_config_wizard
+  sudo -u "$SERVICE_USER" -H "${APP_DIR}/server/mysailingio" --reconfigure
   chown -R "${SERVICE_USER}:${SERVICE_USER}" "$APP_DIR" "$BACKUP_DIR"
-  setup_test_bench
-  sudo -u "$SERVICE_USER" bash -c "cd '$COMPOSE_DIR' && docker compose up -d --build"
-  green "Install complete! Switch to '${SERVICE_USER}' (su - ${SERVICE_USER}) for non-root management."
+  sudo -u "$SERVICE_USER" -H bash -lc "
+    cd '$APP_DIR'
+    [[ -f '${APP_DIR}/server/test-e2e/package.json' ]] && (cd '${APP_DIR}/server/test-e2e' && npm install --no-audit --no-fund && npx playwright-core install chromium)
+    docker compose up -d --build
+  "
+  green "Install complete! Everything is running as '${SERVICE_USER}' (su - ${SERVICE_USER})."
 }
 
 do_update() {
-  [[ -d "${APP_DIR}/.git" ]] || { red "Not installed at ${APP_DIR}"; exit 1; }
+  [[ -f "${APP_DIR}/docker-compose.yml" || -f "${APP_DIR}/server/docker-compose.yml" ]] || { red "Not installed at ${APP_DIR}"; exit 1; }
+  [[ -z "$REPO_URL" && -f "${APP_DIR}/.deployed_repo" ]] && REPO_URL=$(cat "${APP_DIR}/.deployed_repo")
+  [[ -z "$REPO_URL" ]] && REPO_URL="$DEFAULT_REPO"
   do_backup
-  checkout_version "$VERSION_REF"
-  refresh_cli_link
+  sync_repo_version "$REPO_URL" "$VERSION_REF"
+  COMPOSE_DIR="$APP_DIR"
+  [[ -f "${APP_DIR}/server/docker-compose.yml" && ! -f "${APP_DIR}/docker-compose.yml" ]] && COMPOSE_DIR="${APP_DIR}/server"
   setup_test_bench
   cd "$COMPOSE_DIR" && docker compose up -d --build
-  green "Updated to ${VERSION_REF}."
+  green "Updated to ${VERSION_REF} as ${SERVICE_USER}."
 }
 
 do_status() {
-  if [[ -d "${APP_DIR}/.git" ]]; then
-    cd "$APP_DIR"
-    echo "Commit: $(git rev-parse --short HEAD)"
+  if [[ -f "${APP_DIR}/docker-compose.yml" || -f "${APP_DIR}/server/docker-compose.yml" ]]; then
+    cd "$COMPOSE_DIR"
+    if [[ -f "${APP_DIR}/.deployed_ref" ]]; then
+      echo "Commit: $(cat "${APP_DIR}/.deployed_ref")"
+    elif [[ -d "${APP_DIR}/.git" ]]; then
+      echo "Commit: $(git -C "$APP_DIR" rev-parse --short HEAD)"
+    fi
     if [[ -f "$SUPERVISE_PID_FILE" ]] && kill -0 "$(cat "$SUPERVISE_PID_FILE")" 2>/dev/null; then
       green "Supervision: RUNNING (PID $(cat "$SUPERVISE_PID_FILE"))"
     else
@@ -740,6 +813,11 @@ if [[ "${1:-}" == "--supervise-worker" ]]; then
   run_supervise_loop "$2" "$3" "$4"
   exit 0
 fi
+if [[ "${1:-}" == "--internal-sync" ]]; then
+  drop_to_service_user
+  sync_repo_version "$2" "$3"
+  exit 0
+fi
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -774,6 +852,10 @@ while [[ $# -gt 0 ]]; do
     *)           red "Unknown option: $1"; usage; exit 1 ;;
   esac
 done
+
+if [[ "$ACTION" != "install" && "$ACTION" != "uninstall" && -n "$ACTION" ]]; then
+  drop_to_service_user
+fi
 
 case "$ACTION" in
   test)         do_test ;;
