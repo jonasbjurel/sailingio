@@ -364,10 +364,14 @@ CADDYEOF
     resolved_node_ip=$(hostname -I 2>/dev/null | awk '{print $1}')
   fi
   if [[ -f "${COMPOSE_DIR}/livekit.yaml" ]]; then
-    sed -i -E "/^keys:/{n;s/^  [A-Za-z0-9_-]+:.*/  ${lk_key}: ${lk_secret}/}" "${COMPOSE_DIR}/livekit.yaml"
-    if [[ -n "$resolved_node_ip" ]]; then
-      sed -i -E "s/^  node_ip:.*/  node_ip: ${resolved_node_ip}/" "${COMPOSE_DIR}/livekit.yaml"
-    fi
+    node -e '
+      const fs = require("fs");
+      const [p, k, sec, ip] = process.argv.slice(1);
+      let s = fs.readFileSync(p, "utf8");
+      s = s.replace(/^keys:\s*\n\s*[A-Za-z0-9_-]+:.*$/m, "keys:\n  " + k + ": " + sec);
+      if (ip) s = s.replace(/^\s*node_ip:.*$/m, "  node_ip: " + ip);
+      fs.writeFileSync(p, s, "utf8");
+    ' "${COMPOSE_DIR}/livekit.yaml" "${lk_key}" "${lk_secret}" "${resolved_node_ip}"
   fi
   green "Configuration saved to ${COMPOSE_DIR}/.env and ${COMPOSE_DIR}/Caddyfile"
 }
@@ -1126,63 +1130,81 @@ do_event_reminder() {
     -e REM_START="$estart" \
     -e REM_URL="$fleet_url" \
     -e REM_RECIPS="$recipients_json" \
-    api node --input-type=module -e '
-      import fs from "fs";
-      import nodemailer from "nodemailer";
-      import { formatEventTime } from "./dist/mailer.js";
+    api node -e '
+      const fs = require("fs");
+      const nodemailer = require("nodemailer");
+      (async () => {
+        const evName = process.env.REM_NAME;
+        const evDesc = process.env.REM_DESC || "";
+        const startIso = process.env.REM_START;
+        const url = process.env.REM_URL;
+        const recips = JSON.parse(process.env.REM_RECIPS || "[]");
+        if (!recips.length) { console.error("No recipients found."); process.exit(1); }
 
-      const evName = process.env.REM_NAME;
-      const evDesc = process.env.REM_DESC || "";
-      const startIso = process.env.REM_START;
-      const url = process.env.REM_URL;
-      const recips = JSON.parse(process.env.REM_RECIPS || "[]");
-
-      if (!recips.length) {
-        console.error("No recipients found for this event.");
-        process.exit(1);
-      }
-
-      const diffMs = new Date(startIso).getTime() - Date.now();
-      let leftPhrase = "shortly";
-      if (diffMs > 60000) {
-        const totalMins = Math.round(diffMs / 60000);
-        const days = Math.floor(totalMins / 1440);
-        const hrs = Math.floor((totalMins % 1440) / 60);
-        const mins = totalMins % 60;
-        const parts = [];
-        if (days > 0) parts.push(days + (days === 1 ? " day" : " days"));
-        if (hrs > 0) parts.push(hrs + (hrs === 1 ? " hour" : " hours"));
-        if (mins > 0 && days === 0) parts.push(mins + (mins === 1 ? " minute" : " minutes"));
-        leftPhrase = "in " + parts.join(" and ");
-      } else if (diffMs <= 0) {
-        leftPhrase = "now (race window open)";
-      }
-
-      const smtpHost = (process.env.SMTP_HOST || "").trim();
-      const fromAddr = (process.env.SMTP_FROM || process.env.EMAIL_FROM_ADDRESS || "MySailingio <noreply@sailingrace.io>").trim();
-      const transporter = smtpHost
-        ? nodemailer.createTransport({
-            host: smtpHost,
-            port: Number(process.env.SMTP_PORT || 587),
-            secure: Number(process.env.SMTP_PORT || 587) === 465,
-            auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined
-          })
-        : null;
-
-      for (const r of recips) {
-        const dt = formatEventTime(startIso, r.lat, r.lon, r.hometown);
-        const d = evDesc ? `<p style="background:#f1f5f9;padding:10px;border-radius:6px;">${evDesc}</p>` : "";
-        const subject = `Reminder: "${evName}" starts ${leftPhrase}!`;
-        const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;"><h2>Race Reminder</h2><p>Ahoy <strong>${r.alias}</strong>, <strong>${evName}</strong> starts <strong>${leftPhrase}</strong> (${dt}).</p>${d}<p><a href="${url}">Open Fleet Hub</a> to connect telemetry &amp; VHF.</p></div>`;
-        if (transporter && !r.email.toLowerCase().endsWith("@test.local")) {
-          const bp = ["/app/public/endeavour-lobby.jpg", "/srv/public/endeavour-lobby.jpg"].find(p => fs.existsSync(p)); const wHtml = bp ? `<div style="font-family:sans-serif;max-width:560px;margin:auto;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;"><img src="cid:endeavour-banner" alt="MySailingio" style="width:100%;height:150px;object-fit:cover;display:block;"/><div style="padding:18px 20px;">${html}</div></div>` : html; await transporter.sendMail({ from: fromAddr, to: r.email, subject, html: wHtml, attachments: bp ? [{ filename: "endeavour-lobby.jpg", path: bp, cid: "endeavour-banner" }] : undefined });
-        } else {
-          const entry = `\n=== [${new Date().toISOString()}] [DEV MAIL] Reminder (${leftPhrase}) to <${r.email}> for "${evName}" ===\n`;
-          console.log(entry);
-          try { fs.appendFileSync("/app/dev-mails.log", entry); } catch {}
+        const dObj = new Date(startIso);
+        const diffMs = dObj.getTime() - Date.now();
+        let leftPhrase = "shortly";
+        if (diffMs > 60000) {
+          const totalMins = Math.round(diffMs / 60000);
+          const days = Math.floor(totalMins / 1440);
+          const hrs = Math.floor((totalMins % 1440) / 60);
+          const mins = totalMins % 60;
+          const parts = [];
+          if (days > 0) parts.push(days + (days === 1 ? " day" : " days"));
+          if (hrs > 0) parts.push(hrs + (hrs === 1 ? " hour" : " hours"));
+          if (mins > 0 && days === 0) parts.push(mins + (mins === 1 ? " minute" : " minutes"));
+          leftPhrase = "in " + parts.join(" and ");
+        } else if (diffMs <= 0) {
+          leftPhrase = "now (race window open)";
         }
-        console.log("Sent reminder (" + leftPhrase + ") -> " + r.email);
-      }
+
+        const fmtDt = (iso) => {
+          const d = new Date(iso);
+          if (isNaN(d.getTime())) return iso;
+          const localStr = new Intl.DateTimeFormat("en-GB", {
+            timeZone: process.env.DEFAULT_TIMEZONE || "Europe/Stockholm",
+            weekday: "short", day: "2-digit", month: "short", year: "numeric",
+            hour: "2-digit", minute: "2-digit", timeZoneName: "short", hour12: false
+          }).format(d);
+          const gmtStr = new Intl.DateTimeFormat("en-GB", {
+            timeZone: "UTC", hour: "2-digit", minute: "2-digit", hour12: false
+          }).format(d);
+          return localStr + " (" + gmtStr + " GMT)";
+        };
+
+        const smtpHost = (process.env.SMTP_HOST || "").trim();
+        const fromAddr = (process.env.SMTP_FROM || process.env.EMAIL_FROM_ADDRESS || "MySailingio <noreply@sailingrace.io>").trim();
+        const transporter = smtpHost
+          ? nodemailer.createTransport({
+              host: smtpHost,
+              port: Number(process.env.SMTP_PORT || 587),
+              secure: Number(process.env.SMTP_PORT || 587) === 465,
+              auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined
+            })
+          : null;
+
+        const dt = fmtDt(startIso);
+        const bp = ["/app/public/endeavour-lobby.jpg", "/srv/public/endeavour-lobby.jpg"].find(p => fs.existsSync(p));
+        for (const r of recips) {
+          const d = evDesc ? `<p style="background:#f1f5f9;padding:10px;border-radius:6px;">${evDesc}</p>` : "";
+          const subject = `Reminder: "${evName}" starts ${leftPhrase}!`;
+          const innerHtml = `<h2>Race Reminder</h2><p>Ahoy <strong>${r.alias}</strong>, <strong>${evName}</strong> starts <strong>${leftPhrase}</strong> (${dt}).</p>${d}<p><a href="${url}">Open Fleet Hub</a> to connect telemetry &amp; VHF.</p>`;
+          const wHtml = bp
+            ? `<div style="font-family:sans-serif;max-width:560px;margin:auto;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;"><img src="cid:endeavour-banner" alt="MySailingio" style="width:100%;height:150px;object-fit:cover;display:block;"/><div style="padding:18px 20px;">${innerHtml}</div></div>`
+            : innerHtml;
+          if (transporter && !r.email.toLowerCase().endsWith("@test.local")) {
+            await transporter.sendMail({
+              from: fromAddr, to: r.email, subject, html: wHtml,
+              attachments: bp ? [{ filename: "endeavour-lobby.jpg", path: bp, cid: "endeavour-banner" }] : undefined
+            });
+          } else {
+            const entry = `\n=== [${new Date().toISOString()}] [DEV MAIL] Reminder (${leftPhrase}) to <${r.email}> for "${evName}" ===\n`;
+            console.log(entry);
+            try { fs.appendFileSync("/app/dev-mails.log", entry); } catch {}
+          }
+          console.log("Sent reminder (" + leftPhrase + ") -> " + r.email);
+        }
+      })().catch((e) => { console.error(e.message || e); process.exit(1); });
     '
   green "Immediate event reminder sent for '${ename}'."
 }
