@@ -28,6 +28,10 @@ query(`
   ALTER TABLE sailing_groups ADD COLUMN IF NOT EXISTS bot_count INT DEFAULT 0;
   ALTER TABLE sailing_groups ADD COLUMN IF NOT EXISTS is_continuous BOOLEAN DEFAULT false;
   ALTER TABLE sailing_groups ADD COLUMN IF NOT EXISTS heat_num INT DEFAULT 1;
+  ALTER TABLE sailing_groups DROP CONSTRAINT IF EXISTS sailing_groups_visibility_check;
+  ALTER TABLE sailing_groups ADD CONSTRAINT sailing_groups_visibility_check CHECK (visibility IN ('listed', 'unlisted', 'private'));
+  ALTER TABLE sailing_groups DROP CONSTRAINT IF EXISTS sailing_groups_group_type_check;
+  ALTER TABLE sailing_groups ADD CONSTRAINT sailing_groups_group_type_check CHECK (group_type IN ('casual', 'match_race', 'school', 'sail_school'));
   ALTER TABLE race_results ADD COLUMN IF NOT EXISTS protest_penalties INT DEFAULT 0;
   CREATE TABLE IF NOT EXISTS pending_email_referrals (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), group_id UUID NOT NULL REFERENCES sailing_groups(id) ON DELETE CASCADE, invited_email TEXT NOT NULL, invited_by UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE (group_id, invited_email));
 `).catch((err: any) => console.error('schema init error:', err));
