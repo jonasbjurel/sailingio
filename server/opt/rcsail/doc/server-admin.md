@@ -62,12 +62,20 @@
 
 ### Bootstrap Download & Initial Installation
 
-1. **Download the `mysailingio` bootstrap script** onto your target Linux host (using the raw script URL for `server/opt/rcsail/server/mysailingio` from your repository):
+1. **Ensure `curl` is installed** (on minimal CentOS / RHEL / Rocky / AlmaLinux images where `wget` and `curl` may be omitted):
+   ```bash
+   # On CentOS / RHEL / Rocky / AlmaLinux:
+   sudo dnf install -y curl
+
+   # On Debian / Ubuntu:
+   sudo apt-get update && sudo apt-get install -y curl
+   ```
+2. **Download the `mysailingio` bootstrap script** onto your target Linux host (using the raw script URL for `server/opt/rcsail/server/mysailingio` from your repository):
    ```bash
    curl -fsSL <RAW_MYSAILINGIO_URL> -o mysailingio
    chmod +x mysailingio
    ```
-2. **Run the initial installation** as `root` (or via `sudo`), selecting the target version:
+3. **Run the initial installation** as `root` (or via `sudo`), selecting the target version:
    ```bash
    sudo ./mysailingio --install --version stable
    ```
@@ -106,7 +114,7 @@
 | Distribution Family | Detected `ID` / `ID_LIKE` | Package Manager | Docker & Compose Installation | Firewall Backend | Playwright Chromium Dependencies |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Debian & Ubuntu** *(Ubuntu 22.04/24.04/26.04, Debian 12+, Raspberry Pi OS)* | `debian`, `ubuntu`, `raspbian`, `linuxmint` | `apt-get` | `docker.io` + `docker-compose-v2` (with `docker-compose-plugin` fallback) | `ufw` (`22`, `80`, `443`, `7880:7882/tcp`, `3478/udp`, `50000:60000/udp`) | `chromium-browser` + `npx playwright-core install-deps chromium` |
-| **RHEL & Fedora** *(Fedora, Rocky Linux, AlmaLinux, CentOS Stream)* | `rhel`, `fedora`, `centos`, `rocky`, `almalinux` | `dnf` or `yum` | Docker CE repo (`docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-compose-plugin`) | `firewalld` (`firewall-cmd --permanent` + `--reload`) | `chromium` RPM package |
+| **RHEL & Fedora** *(Fedora, Rocky Linux, AlmaLinux, CentOS Stream)* | `rhel`, `fedora`, `centos`, `rocky`, `almalinux` | `dnf` or `yum` | Docker CE repo (`docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-compose-plugin`) | `firewalld` (`firewall-cmd --permanent` + `--reload`) | AppStream runtime libraries (`alsa-lib`, `atk`, `at-spi2-atk`, `cups-libs`, `gtk3`, `libdrm`, `libXcomposite`, `libXdamage`, `libXrandr`, `libXScrnSaver`, `libxkbcommon`, `mesa-libgbm`, `nss`, `pango`) + optional EPEL `chromium` |
 | **Arch Linux** *(Arch, Manjaro, EndeavourOS)* | `arch`, `manjaro` | `pacman` | `docker` + `docker-compose` | `ufw` (`22`, `80`, `443`, `7880:7882/tcp`, `3478/udp`, `50000:60000/udp`) | `chromium` Arch package |
 
 ### Privilege Separation Model

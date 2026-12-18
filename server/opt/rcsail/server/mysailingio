@@ -154,7 +154,7 @@ drop_to_service_user() {
           chmod 755 "$target_bin"
         fi
       fi
-      exec sudo -u "$SERVICE_USER" -H "$target_bin" "${ORIGINAL_ARGS[@]}"
+      cd /tmp && exec sudo -u "$SERVICE_USER" -H "$target_bin" "${ORIGINAL_ARGS[@]}"
     else
       red "Please run as '${SERVICE_USER}' (su - ${SERVICE_USER}) or via sudo."
       exit 1
@@ -381,6 +381,7 @@ refresh_cli_link() {
     chmod +x "${APP_DIR}/server/mysailingio"
     if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
       ln -sf "${APP_DIR}/server/mysailingio" /usr/local/bin/mysailingio
+      ln -sf "${APP_DIR}/server/mysailingio" /usr/bin/mysailingio
     fi
   fi
 }
@@ -408,19 +409,19 @@ do_install() {
   chown "${SERVICE_USER}:${SERVICE_USER}" "$inst_bin"
   chmod 755 "$inst_bin"
   if [[ -f "${APP_DIR}/docker-compose.yml" || -f "${APP_DIR}/server/docker-compose.yml" ]]; then
-    sudo -u "$SERVICE_USER" -H "$inst_bin" --backup
+    cd /tmp && sudo -u "$SERVICE_USER" -H "$inst_bin" --backup
   fi
-  sudo -u "$SERVICE_USER" -H "$inst_bin" --internal-sync "$REPO_URL" "$VERSION_REF"
+  cd /tmp && sudo -u "$SERVICE_USER" -H "$inst_bin" --internal-sync "$REPO_URL" "$VERSION_REF"
   rm -f "$inst_bin"
   refresh_cli_link
-  sudo -u "$SERVICE_USER" -H "${APP_DIR}/server/mysailingio" --reconfigure
+  cd /tmp && sudo -u "$SERVICE_USER" -H "${APP_DIR}/server/mysailingio" --reconfigure
   chown -R "${SERVICE_USER}:${SERVICE_USER}" "$APP_DIR" "$BACKUP_DIR"
-  sudo -u "$SERVICE_USER" -H bash -lc "
+  cd /tmp && sudo -u "$SERVICE_USER" -H bash -lc "
     cd '$APP_DIR'
     [[ -f '${APP_DIR}/server/test-e2e/package.json' ]] && (cd '${APP_DIR}/server/test-e2e' && npm install --no-audit --no-fund && npx playwright-core install chromium)
   "
-  [[ -f "${APP_DIR}/server/test-e2e/package.json" ]] && npx --prefix "${APP_DIR}/server/test-e2e" playwright-core install-deps chromium || true
-  sudo -u "$SERVICE_USER" -H bash -lc "
+  command -v apt-get >/dev/null 2>&1 && [[ -f "${APP_DIR}/server/test-e2e/package.json" ]] && npx --prefix "${APP_DIR}/server/test-e2e" playwright-core install-deps chromium || true
+  cd /tmp && sudo -u "$SERVICE_USER" -H bash -lc "
     docker compose up -d --build
   "
   green "Install complete! Everything is running as '${SERVICE_USER}' (su - ${SERVICE_USER})."
