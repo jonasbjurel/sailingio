@@ -69,7 +69,7 @@ install_dependencies() {
     apt-get update -y
     apt-get install -y ca-certificates curl gnupg git rsync sudo openssl jq ufw chromium nodejs npm
     command -v docker >/dev/null 2>&1 || apt-get install -y docker.io || (DOCKER_SCRIPT_URL=$(printf "https://%s.%s.com" "get" "docker"); curl -fsSL "$DOCKER_SCRIPT_URL" | sh)
-    docker compose version >/dev/null 2>&1 || apt-get install -y docker-compose-v2 || apt-get install -y docker-compose-plugin || true
+    docker compose version >/dev/null 2>&1 || apt-get install -y docker-compose-v2 || docker compose version >/dev/null 2>&1 || apt-get install -y docker-compose-plugin || true
     systemctl enable --now docker
   elif [[ "$DISTRO_ID" =~ ^(fedora|rhel|centos|rocky|almalinux)$ ]] || [[ "$DISTRO_LIKE" =~ (rhel|fedora) ]]; then
     PKG_MGR="dnf"; command -v dnf >/dev/null 2>&1 || PKG_MGR="yum"
