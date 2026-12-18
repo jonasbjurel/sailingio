@@ -434,6 +434,25 @@ do_update() {
   sync_repo_version "$REPO_URL" "$VERSION_REF"
   COMPOSE_DIR="$APP_DIR"
   [[ -f "${APP_DIR}/server/docker-compose.yml" && ! -f "${APP_DIR}/docker-compose.yml" ]] && COMPOSE_DIR="${APP_DIR}/server"
+  if [[ -f "${COMPOSE_DIR}/livekit.yaml" && -f "${COMPOSE_DIR}/.env" ]]; then
+    local env_lk_key env_lk_sec env_site env_ip
+    env_lk_key=$(grep -E '^LIVEKIT_API_KEY=' "${COMPOSE_DIR}/.env" | cut -d= -f2- || true)
+    env_lk_sec=$(grep -E '^LIVEKIT_API_SECRET=' "${COMPOSE_DIR}/.env" | cut -d= -f2- || true)
+    env_site=$(grep -E '^SITE_ADDRESS=' "${COMPOSE_DIR}/.env" | cut -d= -f2- || true)
+    if [[ "$env_site" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      env_ip="$env_site"
+    else
+      env_ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+    fi
+    node -e '
+      const fs = require("fs");
+      const [p, k, sec, ip] = process.argv.slice(1);
+      let s = fs.readFileSync(p, "utf8");
+      if (k && sec) s = s.replace(/^keys:\s*\n\s*[A-Za-z0-9_-]+:.*$/m, "keys:\n  " + k + ": " + sec);
+      if (ip) s = s.replace(/^\s*node_ip:.*$/m, "  node_ip: " + ip);
+      fs.writeFileSync(p, s, "utf8");
+    ' "${COMPOSE_DIR}/livekit.yaml" "${env_lk_key}" "${env_lk_sec}" "${env_ip}"
+  fi
   setup_test_bench
   cd "$COMPOSE_DIR" && docker compose up -d --build
   green "Updated to ${VERSION_REF} as ${SERVICE_USER}."
@@ -1059,7 +1078,7 @@ do_event_reminder() {
   local esc_ev="${ev_in//\'/\'\'}"
   local ev_row
   ev_row=$(docker compose exec -T postgres psql -U rcsail -d rcsail -t -A -F '|' -c "
-    SELECT id, name, COALESCE(description, ''), COALESCE(to_char(start_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '')
+    SELECT id, name, COALESCE(description, ''), COALESCE(to_char(start_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') || 'T' || to_char(start_time AT TIME ZONE 'UTC', 'HH24:MI:SS') || 'Z', '')
     FROM sailing_groups
     WHERE id::text = '${esc_ev}'
        OR LOWER(name) = LOWER('${esc_ev}')
