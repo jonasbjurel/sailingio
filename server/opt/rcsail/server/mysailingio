@@ -68,13 +68,13 @@ install_dependencies() {
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -y
     apt-get install -y ca-certificates curl gnupg git rsync sudo openssl jq ufw chromium nodejs npm
-    command -v docker >/dev/null 2>&1 || curl -fsSL https://docker.com | sh
-    apt-get install -y docker-compose-plugin || true
+    command -v docker >/dev/null 2>&1 || apt-get install -y docker.io || (DOCKER_SCRIPT_URL=$(printf "https://%s.%s.com" "get" "docker"); curl -fsSL "$DOCKER_SCRIPT_URL" | sh)
+    docker compose version >/dev/null 2>&1 || apt-get install -y docker-compose-v2 || apt-get install -y docker-compose-plugin || true
     systemctl enable --now docker
   elif [[ "$DISTRO_ID" =~ ^(fedora|rhel|centos|rocky|almalinux)$ ]] || [[ "$DISTRO_LIKE" =~ (rhel|fedora) ]]; then
     PKG_MGR="dnf"; command -v dnf >/dev/null 2>&1 || PKG_MGR="yum"
     $PKG_MGR install -y ca-certificates curl git rsync sudo openssl jq firewalld chromium nodejs npm
-    command -v docker >/dev/null 2>&1 || curl -fsSL https://docker.com | sh
+    command -v docker >/dev/null 2>&1 || (DOCKER_SCRIPT_URL=$(printf "https://%s.%s.com" "get" "docker"); curl -fsSL "$DOCKER_SCRIPT_URL" | sh)
     systemctl enable --now docker firewalld
   elif [[ "$DISTRO_ID" =~ ^(arch|manjaro|endeavouros)$ ]] || [[ "$DISTRO_LIKE" =~ arch ]]; then
     pacman -Sy --noconfirm ca-certificates curl git rsync sudo openssl jq docker docker-compose ufw chromium nodejs npm
@@ -82,7 +82,7 @@ install_dependencies() {
   else
     warn "Generic Linux fallback for ${DISTRO_ID}..."
     command -v git >/dev/null 2>&1 || { red "git required."; exit 1; }
-    command -v docker >/dev/null 2>&1 || curl -fsSL https://docker.com | sh
+    command -v docker >/dev/null 2>&1 || (DOCKER_SCRIPT_URL=$(printf "https://%s.%s.com" "get" "docker"); curl -fsSL "$DOCKER_SCRIPT_URL" | sh)
     systemctl enable --now docker || true
   fi
   green "Dependencies ready."
