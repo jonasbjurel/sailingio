@@ -1183,6 +1183,10 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
         <input id="fhm-duration" class="fh-input" type="number" min="5" max="1440" value="60" style="max-width:90px;" title="Duration in minutes" />
       </div>
       <div class="fh-muted" style="margin-top:3px;">Displayed in each skipper's local timezone based on their hometown.</div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:#e2e8f0;cursor:pointer;">
+        <input id="fhm-email-reminders" type="checkbox" checked />
+        <span><strong>E-Mail Reminders</strong> — Send automatic reminder e-mail to members 1 hour before start</span>
+      </label>
 
       <!-- RECURRENCE (FLEET RACE CREATE ONLY) -->
       <div id="fhm-recur-box" style="margin-top:8px;">
@@ -6693,6 +6697,8 @@ const FleetHub = (() => {
     document.getElementById('fhm-date').value = dt.date;
     document.getElementById('fhm-time').value = dt.time;
     document.getElementById('fhm-duration').value = existing ? (existing.duration_mins || 60) : 60;
+    const remChk = document.getElementById('fhm-email-reminders');
+    if (remChk) remChk.checked = existing ? (existing.email_reminders !== false) : true;
     const recIntEl = document.getElementById('fhm-recur-interval');
     const recPreEl = document.getElementById('fhm-recur-preset');
     const recCntEl = document.getElementById('fhm-recur-count');
@@ -7198,6 +7204,7 @@ const FleetHub = (() => {
       const timePart = document.getElementById('fhm-time').value || '12:00';
       const startTime = datePart ? new Date(datePart + 'T' + timePart).toISOString() : new Date().toISOString();
       const durationMins = Math.max(5, Number(document.getElementById('fhm-duration').value || 60));
+      const emailReminders = document.getElementById('fhm-email-reminders')?.checked !== false;
       const recurrenceInterval = document.getElementById('fhm-recur-interval')?.value || 'none';
       const recPre = document.getElementById('fhm-recur-preset')?.value || '3';
       const isContinuous = (groupType === 'casual' && recurrenceInterval !== 'none' && recPre === '0');
@@ -7250,7 +7257,7 @@ const FleetHub = (() => {
 
       const wps = readModalWaypointInputs();
       const bodyPayload = {
-        name, description, groupType, mode, visibility, audioMode, sailMode, botCount,
+        name, description, groupType, mode, visibility, audioMode, sailMode, botCount, emailReminders,
         locationName,
         locationLat: mode === 'real' ? modalPlaceGeo.lat : null,
         locationLon: mode === 'real' ? modalPlaceGeo.lon : null,

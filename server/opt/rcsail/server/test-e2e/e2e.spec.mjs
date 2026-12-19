@@ -428,6 +428,24 @@ async function cleanup() {
       const mailLogFinal = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /app/dev-mails.log', { encoding: 'utf8' });
       assert(mailLogFinal.includes(`1h Reminder to <${alpha.email}> for "E2E_MailSuite_${RUN_ID}"`), 'Owner received 1h Reminder email');
       assert(mailLogFinal.includes(`1h Reminder to <${bravo.email}> for "E2E_MailSuite_${RUN_ID}"`), 'Participant received 1h Reminder email');
+
+      // Verify disabling E-Mail Reminders via Edit Event modal suppresses the 1-hour reminder email
+      await alpha.page.selectOption('#fh-discover-select', mailEvId);
+      await alpha.page.click('#fh-btn-edit-event');
+      await alpha.page.waitForSelector('#fh-create-modal.open', { timeout: 4000 });
+      await alpha.page.uncheck('#fhm-email-reminders');
+      await alpha.page.click('#fhm-submit-btn');
+      await alpha.page.waitForSelector('#fh-create-modal.open', { state: 'hidden', timeout: 4000 });
+
+      const noRemName = `E2E_NoRem_${RUN_ID}`;
+      psql(`UPDATE sailing_groups SET name = '${noRemName}', reminder_sent_at = NULL, start_time = NOW() + INTERVAL '45 minutes' WHERE id = '${mailEvId}';`);
+      execSync(`docker compose -f /opt/rcsail/docker-compose.yml exec -T api node -e "import('./dist/routes/groups.js').then(m => m.processEventReminders()).then(() => process.exit(0))"`);
+      const mailLogAfterDisable = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /app/dev-mails.log', { encoding: 'utf8' });
+      assert(
+        !mailLogAfterDisable.includes(`for "${noRemName}"`),
+        'Expected 1-hour reminder email to be suppressed when E-Mail Reminders checkbox is unchecked'
+      );
+      psql(`UPDATE sailing_groups SET name = 'E2E_MailSuite_${RUN_ID}' WHERE id = '${mailEvId}';`);
     });
 
     await test('10. Change Password Workflow (Wrong Current, Mismatch & Valid Change + Login)', async () => {

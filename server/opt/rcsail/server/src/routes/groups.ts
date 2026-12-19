@@ -24,6 +24,7 @@ query(`
     UNIQUE (group_id, race_num, boat_id)
   );
   ALTER TABLE sailing_groups ADD COLUMN IF NOT EXISTS reminder_sent_at TIMESTAMPTZ;
+  ALTER TABLE sailing_groups ADD COLUMN IF NOT EXISTS email_reminders BOOLEAN NOT NULL DEFAULT true;
   ALTER TABLE sailing_groups ADD COLUMN IF NOT EXISTS sail_mode TEXT DEFAULT 'auto';
   ALTER TABLE sailing_groups ADD COLUMN IF NOT EXISTS bot_count INT DEFAULT 0;
   ALTER TABLE sailing_groups ADD COLUMN IF NOT EXISTS is_continuous BOOLEAN DEFAULT false;
@@ -101,8 +102,9 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
     name, description, visibility, groupType, mode, audioMode,
     locationName, locationLat, locationLon, startTime, durationMins,
     sharedTelemetry, simWeather, oneDesign, matchRaceCfg, sailMode, botCount, waypoints,
-    recurrenceInterval, recurrenceCount, isContinuous
+    recurrenceInterval, recurrenceCount, isContinuous, emailReminders
   } = req.body;
+  const safeEmailReminders = emailReminders !== false;
   const safeSailMode = ['auto', 'heading', 'manual'].includes(sailMode) ? sailMode : 'auto';
   const safeBotCount = (groupType || 'casual') === 'casual' ? Math.max(0, Math.min(5, Math.floor(Number(botCount) || 0))) : 0;
 
@@ -163,10 +165,10 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
     const rows = await query(
       `INSERT INTO sailing_groups (
          name, description, owner_id, visibility, group_type, mode, audio_mode, sail_mode, bot_count, is_continuous, heat_num,
-         location_name, location_lat, location_lon, start_time, duration_mins,
+         location_name, location_lat, location_lon, start_time, duration_mins, email_reminders,
          shared_telemetry, sim_weather, one_design, match_race_cfg, waypoints
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18::jsonb, $19::jsonb, $20::jsonb, $21::jsonb)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $22, $17::jsonb, $18::jsonb, $19::jsonb, $20::jsonb, $21::jsonb)
        RETURNING *`,
       [
         runName, safeDesc, req.user!.userId,
@@ -181,6 +183,7 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
         JSON.stringify(oneDesignCfg),
         JSON.stringify(mrCfg),
         JSON.stringify(Array.isArray(waypoints) ? waypoints : []),
+        safeEmailReminders,
       ]
     );
     if (rows[0]) createdGroups.push(rows[0]);
@@ -280,8 +283,9 @@ router.patch('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
   const {
     name, description, visibility, groupType, mode, audioMode,
     locationName, locationLat, locationLon, startTime, durationMins,
-    sharedTelemetry, simWeather, oneDesign, sailMode, botCount, matchRaceCfg, waypoints
+    sharedTelemetry, simWeather, oneDesign, sailMode, botCount, matchRaceCfg, waypoints, emailReminders
   } = req.body;
+  const safeEmailReminders = emailReminders !== undefined ? Boolean(emailReminders) : null;
   const safeSailMode = ['auto', 'heading', 'manual'].includes(sailMode) ? sailMode : null;
   const safeBotCount = botCount !== undefined ? Math.max(0, Math.min(5, Math.floor(Number(botCount) || 0))) : null;
 
@@ -307,6 +311,7 @@ router.patch('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
          ELSE reminder_sent_at
        END,
        duration_mins = COALESCE($12, duration_mins),
+       email_reminders = COALESCE($20, email_reminders),
        shared_telemetry = COALESCE($13::jsonb, shared_telemetry),
        sim_weather = COALESCE($14::jsonb, sim_weather),
        one_design = COALESCE($15::jsonb, one_design),
@@ -333,6 +338,7 @@ router.patch('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
       Array.isArray(waypoints) ? JSON.stringify(waypoints) : null,
       groupId,
       safeBotCount,
+      safeEmailReminders,
     ]
   );
 
@@ -1085,7 +1091,7 @@ router.post('/:groupId/match-race/finish-boat', requireAuth, async (req: AuthReq
 
 export async function processEventReminders(): Promise<void> {
   try {
-    const due = await query<{ id: string; name: string; description: string; start_time: string }>(`SELECT id, name, description, start_time FROM sailing_groups WHERE reminder_sent_at IS NULL AND start_time > NOW() AND start_time <= NOW() + INTERVAL '60 minutes'`);
+    const due = await query<{ id: string; name: string; description: string; start_time: string }>(`SELECT id, name, description, start_time FROM sailing_groups WHERE reminder_sent_at IS NULL AND COALESCE(email_reminders, true) = true AND start_time > NOW() AND start_time <= NOW() + INTERVAL '60 minutes'`);
     const addr = (process.env.SITE_ADDRESS || 'https://localhost').trim();
     const url = (addr.startsWith('http') ? addr.replace(/\/+$/, '') : `https://${addr}`) + '/?tab=fleet';
     for (const g of due) {
