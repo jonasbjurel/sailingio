@@ -3732,17 +3732,54 @@ function toggleTrain() {
 }
 
 
+let preferredEnVoice = null;
+let iosSpeechUnlocked = false;
+function refreshPreferredVoice() {
+  if (!('speechSynthesis' in window)) return;
+  try {
+    const voices = window.speechSynthesis.getVoices() || [];
+    preferredEnVoice =
+      voices.find(v => /^en[-_](US|GB)$/i.test(v.lang) && !v.localService) ||
+      voices.find(v => /^en[-_]/i.test(v.lang)) ||
+      null;
+  } catch (_) {}
+}
+if ('speechSynthesis' in window) {
+  refreshPreferredVoice();
+  if (typeof window.speechSynthesis.addEventListener === 'function') {
+    window.speechSynthesis.addEventListener('voiceschanged', refreshPreferredVoice);
+  }
+}
+function unlockIosSpeech() {
+  if (iosSpeechUnlocked || !('speechSynthesis' in window)) return;
+  try {
+    refreshPreferredVoice();
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    u.rate = 1.0;
+    u.lang = 'en-US';
+    window.speechSynthesis.speak(u);
+    iosSpeechUnlocked = true;
+  } catch (_) {}
+}
+document.addEventListener('touchstart', unlockIosSpeech, { passive: true, capture: true });
+document.addEventListener('click', unlockIosSpeech, { passive: true, capture: true });
+
 function speakCallout(text) {
   if (!document.getElementById('audioCallouts')?.checked || !('speechSynthesis' in window)) return;
   try {
+    if (!preferredEnVoice) refreshPreferredVoice();
     if (window.speechSynthesis.paused) window.speechSynthesis.resume();
-    if (window.speechSynthesis.speaking) window.speechSynthesis.cancel();
-    setTimeout(() => {
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.rate = 1.05;
-      utter.pitch = 1.0;
-      window.speechSynthesis.speak(utter);
-    }, 30);
+    if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+      window.speechSynthesis.cancel();
+    }
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'en-US';
+    if (preferredEnVoice) utter.voice = preferredEnVoice;
+    utter.volume = 1.0;
+    utter.rate = 1.05;
+    utter.pitch = 1.0;
+    window.speechSynthesis.speak(utter);
   } catch (_) {}
 }
 function playVarioBeep(stwKts) {
