@@ -470,7 +470,7 @@ do_update() {
       fs.writeFileSync(process.argv[1], cf, "utf8");
     ' "${COMPOSE_DIR}/Caddyfile"
   fi
-  cd "$COMPOSE_DIR" && docker compose up -d --build
+  cd "$COMPOSE_DIR" && docker compose up -d --build && docker compose restart livekit >/dev/null 2>&1 || true
   if [[ -f "${COMPOSE_DIR}/.env" ]]; then
     local pg_u pg_p
     pg_u=$(grep -E '^POSTGRES_USER=' "${COMPOSE_DIR}/.env" | cut -d= -f2- || echo "rcsail")
@@ -918,7 +918,7 @@ do_send_referral() {
         } else {
           const entry = `\n=== [${new Date().toISOString()}] [DEV MAIL] CLI Referral to <${to}> -> ${url} ===\n`;
           console.log(entry);
-          try { fs.appendFileSync("/app/dev-mails.log", entry); } catch {}
+          try { fs.appendFileSync("/tmp/test-mails.log", entry); } catch {}
         }
       })().catch((e) => { console.error(e.message || e); process.exit(1); });
     '
@@ -1249,7 +1249,7 @@ do_event_reminder() {
           } else {
             const entry = `\n=== [${new Date().toISOString()}] [DEV MAIL] Reminder (${leftPhrase}) to <${r.email}> for "${evName}" ===\n`;
             console.log(entry);
-            try { fs.appendFileSync("/app/dev-mails.log", entry); } catch {}
+            try { fs.appendFileSync("/tmp/test-mails.log", entry); } catch {}
           }
           console.log("Sent reminder (" + leftPhrase + ") -> " + r.email);
         }

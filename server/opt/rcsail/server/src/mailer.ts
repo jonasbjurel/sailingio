@@ -67,6 +67,7 @@ async function deliverMail(to: string, subject: string, html: string, devLog: st
   const rawPlain = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   if (isTestAddr) {
     const testEntry = `\n=== [${new Date().toISOString()}] ${devLog} ===\nTO: ${to}\nSUBJECT: ${subject}\nBODY: ${rawPlain}\n`;
+    console.log(testEntry);
     try { fs.appendFileSync('/tmp/test-mails.log', testEntry); } catch {}
     return;
   }
