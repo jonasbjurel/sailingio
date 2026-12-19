@@ -5,8 +5,10 @@ import rateLimit from 'express-rate-limit';
 import { query, pool } from '../db.js';
 import { sendOtpEmail, sendPasswordResetEmail } from '../mailer.js';
 import { AuthRequest, requireAuth, signToken } from '../middleware/auth.js';
+import { getPublicSiteBaseUrl } from '../config.js';
 
 const router = Router();
+void query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_attempts INTEGER NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 1`).catch(() => {});
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -113,8 +115,8 @@ router.post('/verify-otp', authLimiter, async (req, res: Response) => {
     return;
   }
 
-  const users = await query(
-    `SELECT id, email, otp_hash, otp_expires_at FROM users WHERE email = $1`,
+  const users = await query<{ id: string; email: string; otp_hash: string | null; otp_expires_at: string | null; otp_attempts: number; token_version: number }>(
+    `SELECT id, email, otp_hash, otp_expires_at, COALESCE(otp_attempts, 0) AS otp_attempts, COALESCE(token_version, 1) AS token_version FROM users WHERE email = $1`,
     [email.toLowerCase().trim()]
   );
 
@@ -124,12 +126,28 @@ router.post('/verify-otp', authLimiter, async (req, res: Response) => {
   }
 
   const user = users[0];
-  if (!user.otp_hash || new Date(user.otp_expires_at) < new Date() || user.otp_hash !== hashOtp(code.trim())) {
+  if (!user.otp_hash || !user.otp_expires_at || new Date(user.otp_expires_at) < new Date()) {
     res.status(400).json({ error: 'Invalid or expired verification code.' });
     return;
   }
 
-  await query(`UPDATE users SET is_verified = true, otp_hash = NULL, otp_expires_at = NULL WHERE id = $1`, [user.id]);
+  const expected = Buffer.from(user.otp_hash, 'hex');
+  const actual = Buffer.from(hashOtp(code.trim()), 'hex');
+  const match = expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+
+  if (!match) {
+    const nextAttempts = (user.otp_attempts || 0) + 1;
+    if (nextAttempts >= 5) {
+      await query(`UPDATE users SET otp_hash = NULL, otp_expires_at = NULL, otp_attempts = $1 WHERE id = $2`, [nextAttempts, user.id]);
+      res.status(429).json({ error: 'Too many invalid attempts. Please request a new verification code.' });
+    } else {
+      await query(`UPDATE users SET otp_attempts = $1 WHERE id = $2`, [nextAttempts, user.id]);
+      res.status(400).json({ error: 'Invalid or expired verification code.' });
+    }
+    return;
+  }
+
+  await query(`UPDATE users SET is_verified = true, otp_hash = NULL, otp_expires_at = NULL, otp_attempts = 0 WHERE id = $1`, [user.id]);
   try {
     const refs = await query<{ id: string; group_id: string; invited_by: string }>(`SELECT id, group_id, invited_by FROM pending_email_referrals WHERE LOWER(invited_email) = $1`, [user.email.toLowerCase().trim()]);
     for (const r of refs) {
@@ -137,7 +155,7 @@ router.post('/verify-otp', authLimiter, async (req, res: Response) => {
       await query(`DELETE FROM pending_email_referrals WHERE id = $1`, [r.id]);
     }
   } catch (e) { console.error('Referral conversion error:', e); }
-  const token = signToken({ userId: user.id, email: user.email });
+  const token = signToken({ userId: user.id, email: user.email, tv: user.token_version ?? 1 });
   res.json({ token });
 });
 
@@ -150,7 +168,7 @@ router.post('/login', authLimiter, async (req, res: Response) => {
   }
 
   const rows = await query(
-    `SELECT u.id, u.email, u.password_hash, u.is_verified
+    `SELECT u.id, u.email, u.password_hash, u.is_verified, COALESCE(u.token_version, 1) AS token_version
      FROM users u
      JOIN profiles p ON p.user_id = u.id
      WHERE u.email = $1 OR LOWER(p.username) = $1`,
@@ -171,7 +189,7 @@ router.post('/login', authLimiter, async (req, res: Response) => {
     return;
   }
 
-  const token = signToken({ userId: rows[0].id, email: rows[0].email });
+  const token = signToken({ userId: rows[0].id, email: rows[0].email, tv: rows[0].token_version ?? 1 });
   res.json({ token });
 });
 
@@ -307,11 +325,7 @@ router.post('/forgot-password', authLimiter, async (req, res: Response) => {
       [tokenHash, user.id]
     );
 
-    const originHeader = req.get('origin');
-    const baseUrl = originHeader && originHeader.startsWith('http')
-      ? originHeader.replace(/\/+$/, '')
-      : `${req.protocol}://${req.get('host')}`;
-    const resetUrl = `${baseUrl}/?reset_token=${rawToken}`;
+    const resetUrl = `${getPublicSiteBaseUrl()}/?reset_token=${rawToken}`;
 
     await sendPasswordResetEmail(user.email, user.alias, user.username, resetUrl);
   }
@@ -350,7 +364,7 @@ router.post('/reset-password', authLimiter, async (req, res: Response) => {
   const passwordHash = await argon2.hash(newPassword);
   await query(
     `UPDATE users
-     SET password_hash = $1, reset_token_hash = NULL, reset_expires_at = NULL, is_verified = true
+     SET password_hash = $1, reset_token_hash = NULL, reset_expires_at = NULL, is_verified = true, token_version = COALESCE(token_version, 1) + 1
      WHERE id = $2`,
     [passwordHash, users[0].id]
   );
@@ -380,7 +394,7 @@ router.post('/change-password', requireAuth, async (req: AuthRequest, res: Respo
   }
 
   const newHash = await argon2.hash(newPassword);
-  await query('UPDATE users SET password_hash = $1 WHERE id = $2', [newHash, req.user!.userId]);
+  await query('UPDATE users SET password_hash = $1, token_version = COALESCE(token_version, 1) + 1 WHERE id = $2', [newHash, req.user!.userId]);
   res.json({ message: 'Password updated successfully.' });
 });
 

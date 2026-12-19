@@ -63,16 +63,23 @@ async function deliverMail(to: string, subject: string, html: string, devLog: st
     return;
   }
 
-  const plain = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-  const entry = `\n=== [${new Date().toISOString()}] ${devLog} ===\nTO: ${to}\nSUBJECT: ${subject}\nBODY: ${plain}\n`;
+  const plain = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/reset_token=([A-Za-z0-9_-]{4})[A-Za-z0-9_-]+/g, 'reset_token=$1...(redacted)');
+  const safeDevLog = devLog.replace(/reset_token=([A-Za-z0-9_-]{4})[A-Za-z0-9_-]+/g, 'reset_token=$1...(redacted)');
+  const entry = `\n=== [${new Date().toISOString()}] ${safeDevLog} ===\nTO: ${to}\nSUBJECT: ${subject}\nBODY: ${plain}\n`;
   console.log(entry);
-  try { fs.appendFileSync('/app/dev-mails.log', entry); } catch {}
+}
+
+function escHtml(v: string | undefined | null): string {
+  return String(v ?? '').replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c
+  ));
 }
 
 export async function sendOtpEmail(toEmail: string, alias: string, otpCode: string): Promise<void> {
   const html = `
     <div style="font-family: sans-serif; max-width: 480px; margin: auto; padding: 20px;">
-      <h2>Welcome aboard, ${alias}!</h2>
+      <h2>Welcome aboard, ${escHtml(alias)}!</h2>
       <p>Enter this 6-digit code in the <strong>Fleet, Race &amp; Events</strong> tab to activate your skipper account:</p>
       <div style="font-size: 32px; font-weight: bold; letter-spacing: 6px; padding: 14px; background: #0f2744; color: #38bdf8; text-align: center; border-radius: 8px;">
         ${otpCode}
@@ -97,8 +104,8 @@ export async function sendPasswordResetEmail(
   const html = `
     <div style="font-family: sans-serif; max-width: 480px; margin: auto; padding: 20px;">
       <h2>Skipper Account Recovery</h2>
-      <p>Hello <strong>${alias}</strong>,</p>
-      <p>Your registered skipper username is: <strong style="font-size: 16px;">${username}</strong></p>
+      <p>Hello <strong>${escHtml(alias)}</strong>,</p>
+      <p>Your registered skipper username is: <strong style="font-size: 16px;">${escHtml(username)}</strong></p>
       <p>Click the button below to set a new password (valid for 30 minutes, single-use):</p>
       <p style="margin: 22px 0;">
         <a href="${resetUrl}" style="background: #0284c7; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 8px; font-weight: bold;">
@@ -153,20 +160,20 @@ async function postMail(subject: string, to: string, html: string, devLog: strin
 
 export async function sendReferralInviteEmail(toEmail: string, inviter: string, evName: string, evDesc: string, startIso: string, url: string, tzInfo?: { lat?: number | null; lon?: number | null; hometown?: string | null }, inviterEmail?: string): Promise<void> {
   const dt = formatEventTime(startIso, tzInfo?.lat, tzInfo?.lon, tzInfo?.hometown);
-  const d = evDesc ? `<p style="background:#f1f5f9;padding:10px 12px;border-radius:6px;margin:12px 0;">${evDesc}</p>` : '';
+  const d = evDesc ? `<p style="background:#f1f5f9;padding:10px 12px;border-radius:6px;margin:12px 0;">${escHtml(evDesc)}</p>` : '';
   const html = `<div style="font-family:sans-serif;max-width:560px;margin:auto;padding:20px;color:#0f172a;line-height:1.5;">
     <h2 style="color:#0284c7;margin-top:0;">You're Invited to MySailingio!</h2>
-    <p><strong>${inviter}</strong>${inviterEmail ? ` (${inviterEmail})` : ''} invited you to race in <strong>${evName}</strong> (Start: <strong>${dt}</strong>).</p>
+    <p><strong>${escHtml(inviter)}</strong>${inviterEmail ? ` (${escHtml(inviterEmail)})` : ''} invited you to race in <strong>${escHtml(evName)}</strong> (Start: <strong>${dt}</strong>).</p>
     ${d}
     <h3 style="margin-bottom:6px;">What is MySailingio?</h3>
     <p style="margin-top:0;"><strong>MySailingio</strong> is a real-time RC sailboat racing, tactical GPS chartplotting, autonomous autopilot, and live VHF voice platform—playable right in your web browser with a simulated boat or a real connected RC sailboat.</p>
     <h3 style="margin-bottom:6px;">Step-by-Step: How to Join &amp; Enter the Race</h3>
     <ol style="padding-left:20px;margin-top:0;">
       <li><strong>Open the App:</strong> Go to <a href="${url}">${url}</a></li>
-      <li><strong>Create Your Skipper Account:</strong> Open the <strong>Fleet</strong> tab &rarr; <strong>1. Skipper Account</strong> &rarr; <strong>Create Account</strong>, and register using <code>${toEmail}</code>.</li>
+      <li><strong>Create Your Skipper Account:</strong> Open the <strong>Fleet</strong> tab &rarr; <strong>1. Skipper Account</strong> &rarr; <strong>Create Account</strong>, and register using <code>${escHtml(toEmail)}</code>.</li>
       <li><strong>Activate Your Account:</strong> Enter the <strong>6-digit verification code</strong> sent to your email.</li>
-      <li><strong>Accept the Invitation:</strong> In <strong>Fleet &rarr; 4. Pending Invites &amp; Join Approvals</strong>, click <strong>Accept</strong> next to <strong>${evName}</strong>.</li>
-      <li><strong>Enter the Event:</strong> In <strong>Fleet &rarr; 3. Active Event &amp; VHF Voice</strong>, select <strong>${evName}</strong> from the dropdown and click <strong>Approve &amp; Enter Event</strong>.</li>
+      <li><strong>Accept the Invitation:</strong> In <strong>Fleet &rarr; 4. Pending Invites &amp; Join Approvals</strong>, click <strong>Accept</strong> next to <strong>${escHtml(evName)}</strong>.</li>
+      <li><strong>Enter the Event:</strong> In <strong>Fleet &rarr; 3. Active Event &amp; VHF Voice</strong>, select <strong>${escHtml(evName)}</strong> from the dropdown and click <strong>Approve &amp; Enter Event</strong>.</li>
       <li><strong>Open the Race Chart:</strong> Switch to the <strong>Waypoints</strong> tab to see your boat, the wind, and the race course.</li>
     </ol>
     <h3 style="margin-bottom:6px;">Start Sequence &amp; Release at T-05:00</h3>
@@ -188,31 +195,31 @@ export async function sendReferralInviteEmail(toEmail: string, inviter: string, 
 
 export async function sendRegisteredInviteEmail(toEmail: string, alias: string, inviter: string, evName: string, evDesc: string, startIso: string, url: string, tzInfo?: { lat?: number | null; lon?: number | null; hometown?: string | null }, inviterEmail?: string): Promise<void> {
   const dt = formatEventTime(startIso, tzInfo?.lat, tzInfo?.lon, tzInfo?.hometown);
-  const d = evDesc ? `<p style="background:#f1f5f9;padding:10px;border-radius:6px;">${evDesc}</p>` : '';
-  const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;"><h2>Ahoy ${alias},</h2><p><strong>${inviter}</strong>${inviterEmail ? ` (${inviterEmail})` : ''} invited you to <strong>${evName}</strong>.</p>${d}<p><strong>Start:</strong> ${dt}</p><p>Open <a href="${url}">Fleet Hub &rarr; 4. Pending Invites</a> to accept or decline.</p></div>`;
+  const d = evDesc ? `<p style="background:#f1f5f9;padding:10px;border-radius:6px;">${escHtml(evDesc)}</p>` : '';
+  const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;"><h2>Ahoy ${escHtml(alias)},</h2><p><strong>${escHtml(inviter)}</strong>${inviterEmail ? ` (${escHtml(inviterEmail)})` : ''} invited you to <strong>${escHtml(evName)}</strong>.</p>${d}<p><strong>Start:</strong> ${dt}</p><p>Open <a href="${url}">Fleet Hub &rarr; 4. Pending Invites</a> to accept or decline.</p></div>`;
   await postMail(`Event Invitation: ${evName}`, toEmail, html, `[DEV MAIL] Invite to <${toEmail}> for "${evName}"`);
 }
 
 export async function sendJoinRequestOwnerEmail(ownerEmail: string, ownerAlias: string, reqAlias: string, reqUser: string, evName: string, startIso: string, url: string, tzInfo?: { lat?: number | null; lon?: number | null; hometown?: string | null }, reqEmail?: string): Promise<void> {
   const dt = formatEventTime(startIso, tzInfo?.lat, tzInfo?.lon, tzInfo?.hometown);
-  const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;"><h2>New Join Request</h2><p>Hello <strong>${ownerAlias}</strong>, skipper <strong>${reqAlias}</strong> (@${reqUser}${reqEmail ? `, ${reqEmail}` : ''}) requested to join <strong>${evName}</strong>.</p><p><strong>Event Start:</strong> ${dt}</p><p>Review in <a href="${url}">Fleet Hub &rarr; 4. Pending Invites</a>.</p></div>`;
+  const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;"><h2>New Join Request</h2><p>Hello <strong>${escHtml(ownerAlias)}</strong>, skipper <strong>${escHtml(reqAlias)}</strong> (@${escHtml(reqUser)}${reqEmail ? `, ${escHtml(reqEmail)}` : ''}) requested to join <strong>${escHtml(evName)}</strong>.</p><p><strong>Event Start:</strong> ${dt}</p><p>Review in <a href="${url}">Fleet Hub &rarr; 4. Pending Invites</a>.</p></div>`;
   await postMail(`Join Request for "${evName}" (${dt}) from ${reqAlias}`, ownerEmail, html, `[DEV MAIL] Join Request from ${reqAlias} to <${ownerEmail}> for "${evName}" (${dt})`);
 }
 
 export async function sendEventReminderEmail(toEmail: string, alias: string, evName: string, evDesc: string, startIso: string, url: string, tzInfo?: { lat?: number | null; lon?: number | null; hometown?: string | null }): Promise<void> {
   const dt = formatEventTime(startIso, tzInfo?.lat, tzInfo?.lon, tzInfo?.hometown);
-  const d = evDesc ? `<p style="background:#f1f5f9;padding:10px;border-radius:6px;">${evDesc}</p>` : '';
-  const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;"><h2>1-Hour Race Reminder</h2><p>Ahoy <strong>${alias}</strong>, <strong>${evName}</strong> starts in 1 hour (${dt}).</p>${d}<p><a href="${url}">Open Fleet Hub</a> to connect telemetry &amp; VHF.</p></div>`;
+  const d = evDesc ? `<p style="background:#f1f5f9;padding:10px;border-radius:6px;">${escHtml(evDesc)}</p>` : '';
+  const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;"><h2>1-Hour Race Reminder</h2><p>Ahoy <strong>${escHtml(alias)}</strong>, <strong>${escHtml(evName)}</strong> starts in 1 hour (${escHtml(dt)}).</p>${d}<p><a href="${url}">Open Fleet Hub</a> to connect telemetry &amp; VHF.</p></div>`;
   await postMail(`Reminder: "${evName}" starts in 1 hour!`, toEmail, html, `[DEV MAIL] 1h Reminder to <${toEmail}> for "${evName}"`);
 }
 
 export async function sendEventUpdatedEmail(toEmail: string, alias: string, editorAlias: string, evName: string, evDesc: string, startIso: string, locationText: string, changes: string[], url: string, tzInfo?: { lat?: number | null; lon?: number | null; hometown?: string | null }): Promise<void> {
   const dt = formatEventTime(startIso, tzInfo?.lat, tzInfo?.lon, tzInfo?.hometown);
-  const d = evDesc ? `<p style="background:#f1f5f9;padding:10px;border-radius:6px;">${evDesc}</p>` : '';
+  const d = evDesc ? `<p style="background:#f1f5f9;padding:10px;border-radius:6px;">${escHtml(evDesc)}</p>` : '';
   const diffHtml = changes.length
-    ? `<h3>What Changed</h3><ul style="background:#fffbeb;border-left:4px solid #f59e0b;padding:10px 10px 10px 26px;border-radius:4px;">${changes.map(c => `<li>${c}</li>`).join('')}</ul>`
+    ? `<h3>What Changed</h3><ul style="background:#fffbeb;border-left:4px solid #f59e0b;padding:10px 10px 10px 26px;border-radius:4px;">${changes.map(c => `<li>${escHtml(c)}</li>`).join('')}</ul>`
     : '';
   const diffText = changes.length ? ` | Changes: ${changes.join('; ')}` : '';
-  const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;"><h2>Event Updated: ${evName}</h2><p>Ahoy <strong>${alias}</strong>, <strong>${editorAlias}</strong> updated <strong>${evName}</strong>.</p>${diffHtml}${d}<p><strong>Start Time:</strong> ${dt}<br/><strong>Venue / Mode:</strong> ${locationText}</p><p><a href="${url}">Open Fleet Hub</a> to view the updated event.</p></div>`;
+  const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;"><h2>Event Updated: ${escHtml(evName)}</h2><p>Ahoy <strong>${escHtml(alias)}</strong>, <strong>${escHtml(editorAlias)}</strong> updated <strong>${escHtml(evName)}</strong>.</p>${diffHtml}${d}<p><strong>Start Time:</strong> ${dt}<br/><strong>Venue / Mode:</strong> ${escHtml(locationText)}</p><p><a href="${url}">Open Fleet Hub</a> to view the updated event.</p></div>`;
   await postMail(`Event Updated: ${evName}`, toEmail, html, `[DEV MAIL] Event Updated to <${toEmail}> for "${evName}" by ${editorAlias}${diffText}`);
 }

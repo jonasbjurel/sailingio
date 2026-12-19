@@ -12,6 +12,8 @@ CREATE TABLE public.users (
   is_verified BOOLEAN NOT NULL DEFAULT false,
   otp_hash TEXT,
   otp_expires_at TIMESTAMPTZ,
+  otp_attempts INTEGER NOT NULL DEFAULT 0,
+  token_version INTEGER NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

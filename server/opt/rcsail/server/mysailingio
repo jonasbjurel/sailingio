@@ -295,7 +295,7 @@ run_config_wizard() {
   cat > "${COMPOSE_DIR}/.env" << ENVEOF
 SITE_ADDRESS=${site_addr}
 TLS_DIRECTIVE=${tls_directive}
-ALLOWED_ORIGINS=https://${site_addr},http://localhost:3000
+CORS_ALLOWED_ORIGINS=https://${site_addr}
 POSTGRES_USER=rcsail
 POSTGRES_PASSWORD=${db_pass}
 POSTGRES_DB=rcsail
@@ -324,18 +324,6 @@ ENVEOF
 {$SITE_ADDRESS} {
         {$TLS_DIRECTIVE}
 
-        @corsPreflight method OPTIONS
-        handle @corsPreflight {
-                header Access-Control-Allow-Origin "{http.request.header.Origin}"
-                header Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-                header Access-Control-Allow-Headers "Authorization, Content-Type"
-                header Access-Control-Allow-Credentials "true"
-                respond "" 204
-        }
-
-        header Access-Control-Allow-Origin "{http.request.header.Origin}"
-        header Access-Control-Allow-Credentials "true"
-
         handle_path /rtc* {
                 reverse_proxy livekit:7880
         }
@@ -348,10 +336,14 @@ ENVEOF
                 reverse_proxy api:3000
         }
 
-        handle /doc/* {
+        handle /doc/ui.md {
                 root * /srv
                 header Cache-Control "no-store, must-revalidate"
                 file_server
+        }
+
+        handle /doc/* {
+                respond 404
         }
 
         handle {
@@ -455,6 +447,18 @@ do_update() {
     if [[ -n "$env_ip" ]]; then
       sed -i -E "s/^  node_ip:.*/  node_ip: ${env_ip}/" "${COMPOSE_DIR}/livekit.yaml"
     fi
+  fi
+  if [[ -f "${COMPOSE_DIR}/Caddyfile" ]] && ! grep -q "handle /doc/ui.md" "${COMPOSE_DIR}/Caddyfile"; then
+    node -e '
+      const fs = require("fs");
+      let cf = fs.readFileSync(process.argv[1], "utf8");
+      cf = cf.replace(/\s*handle \/doc\/\* \{[\s\S]*?\}/, "");
+      cf = cf.replace(
+        /(\s*handle\s*\{\s*\n\s*root \* \/srv\/public)/,
+        "\n        handle /doc/ui.md {\n                root * /srv\n                header Cache-Control \"no-store, must-revalidate\"\n                file_server\n        }\n\n        handle /doc/* {\n                respond 404\n        }\n$1"
+      );
+      fs.writeFileSync(process.argv[1], cf, "utf8");
+    ' "${COMPOSE_DIR}/Caddyfile"
   fi
   setup_test_bench
   cd "$COMPOSE_DIR" && docker compose up -d --build

@@ -3,10 +3,10 @@ rtc:
   tcp_port: 7881
   udp_port: 7882
   use_external_ip: false
-  node_ip: 192.168.0.97
+  node_ip: 127.0.0.1
 
 keys:
-  API6c1d457f58cc: 34389e1d6f003f51be670b14ddfd2897605b4cda3c58f2d6
+  API_REPLACE_AT_DEPLOY: REPLACE_WITH_LIVEKIT_API_SECRET
 
 room:
   auto_create: true

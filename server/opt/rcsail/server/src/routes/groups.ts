@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { query } from '../db.js';
 import { AuthRequest, requireAuth } from '../middleware/auth.js';
+import { getPublicSiteBaseUrl } from '../config.js';
 import { sendReferralInviteEmail, sendRegisteredInviteEmail, sendJoinRequestOwnerEmail, sendEventReminderEmail, sendEventUpdatedEmail, formatEventTime } from '../mailer.js';
 import { forceEndGroupSession } from '../wsHub.js';
 
@@ -37,6 +38,17 @@ query(`
   CREATE TABLE IF NOT EXISTS pending_email_referrals (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), group_id UUID NOT NULL REFERENCES sailing_groups(id) ON DELETE CASCADE, invited_email TEXT NOT NULL, invited_by UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE (group_id, invited_email));
 `).catch((err: any) => console.error('schema init error:', err));
 
+
+async function canViewGroup(groupId: string, userId: string): Promise<boolean> {
+  const rows = await query<{ ok: number }>(
+    `SELECT 1 AS ok FROM sailing_groups sg
+     LEFT JOIN group_members gm ON gm.group_id = sg.id AND gm.user_id = $2
+     WHERE sg.id = $1 AND (sg.visibility = 'public' OR gm.user_id IS NOT NULL)
+     LIMIT 1`,
+    [groupId, userId]
+  );
+  return rows.length > 0;
+}
 
 async function getMemberRole(groupId: string, userId: string): Promise<string | null> {
   const rows = await query<{ role: string }>('SELECT role FROM group_members WHERE group_id = $1 AND user_id = $2', [groupId, userId]);
@@ -416,14 +428,8 @@ router.delete('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
   res.json({ deleted: true });
 });
 
-function resolveFleetUrl(req: AuthRequest): string {
-  const orig = req.get('origin');
-  if (orig && orig.startsWith('http')) return orig.replace(/\/+$/, '') + '/?tab=fleet';
-  if (process.env.SITE_ADDRESS) {
-    const a = process.env.SITE_ADDRESS.trim();
-    return (a.startsWith('http') ? a.replace(/\/+$/, '') : `https://${a}`) + '/?tab=fleet';
-  }
-  return `${req.protocol}://${req.get('host')}/?tab=fleet`;
+function resolveFleetUrl(_req?: AuthRequest): string {
+  return `${getPublicSiteBaseUrl()}/?tab=fleet`;
 }
 
 router.post('/:id/invite', requireAuth, async (req: AuthRequest, res: Response) => {
@@ -541,28 +547,31 @@ router.delete('/:id/members/:targetUserId', requireAuth, async (req: AuthRequest
 
 
 // GET overall boat standings across ALL events (weighted by races sailed)
-router.get('/standings/all', requireAuth, async (_req: AuthRequest, res) => {
+router.get('/standings/all', requireAuth, async (req: AuthRequest, res) => {
   try {
     const rows = await query(`
       SELECT
-        boat_id,
-        MAX(boat_name) AS boat_name,
-        MAX(hull_color) AS hull_color,
+        rr.boat_id,
+        MAX(rr.boat_name) AS boat_name,
+        MAX(rr.hull_color) AS hull_color,
         COUNT(*)::int AS races_sailed,
-        COUNT(DISTINCT group_id)::int AS events_sailed,
-        SUM(points)::numeric(8,2) AS total_points,
-        ROUND(AVG(points), 2)::numeric(6,2) AS avg_points,
-        SUM(CASE WHEN place = 1 THEN 1 ELSE 0 END)::int AS wins,
-        SUM(CASE WHEN place <= 3 THEN 1 ELSE 0 END)::int AS podiums,
-        SUM(ocs_count)::int AS total_ocs,
+        COUNT(DISTINCT rr.group_id)::int AS events_sailed,
+        SUM(rr.points)::numeric(8,2) AS total_points,
+        ROUND(AVG(rr.points), 2)::numeric(6,2) AS avg_points,
+        SUM(CASE WHEN rr.place = 1 THEN 1 ELSE 0 END)::int AS wins,
+        SUM(CASE WHEN rr.place <= 3 THEN 1 ELSE 0 END)::int AS podiums,
+        SUM(rr.ocs_count)::int AS total_ocs,
         ROUND(
-          (AVG(points) * (COUNT(*)::numeric / (COUNT(*) + 2))) + (3.5 * (2.0 / (COUNT(*) + 2))),
+          (AVG(rr.points) * (COUNT(*)::numeric / (COUNT(*) + 2))) + (3.5 * (2.0 / (COUNT(*) + 2))),
           2
         )::numeric(6,2) AS weighted_score
-      FROM race_results
-      GROUP BY boat_id
+      FROM race_results rr
+      JOIN sailing_groups sg ON sg.id = rr.group_id
+      LEFT JOIN group_members gm ON gm.group_id = sg.id AND gm.user_id = $1
+      WHERE sg.visibility = 'public' OR gm.user_id IS NOT NULL
+      GROUP BY rr.boat_id
       ORDER BY weighted_score ASC, avg_points ASC, races_sailed DESC, wins DESC
-    `);
+    `, [req.user!.userId]);
     res.json({ standings: rows });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Failed to load overall boat standings' });
@@ -573,6 +582,9 @@ router.get('/standings/all', requireAuth, async (_req: AuthRequest, res) => {
 router.get('/:groupId/standings', requireAuth, async (req: AuthRequest, res) => {
   try {
     const { groupId } = req.params;
+    if (!(await canViewGroup(groupId, req.user!.userId))) {
+      return res.status(403).json({ error: 'You do not have access to this event.' });
+    }
     const rows = await query(`
       SELECT
         race_num,
@@ -600,6 +612,11 @@ router.get('/:groupId/standings', requireAuth, async (req: AuthRequest, res) => 
 router.post('/:groupId/results', requireAuth, async (req: AuthRequest, res) => {
   try {
     const { groupId } = req.params;
+    const role = await getMemberRole(groupId, req.user!.userId);
+    if (role !== 'owner' && role !== 'admin') {
+      return res.status(403).json({ error: 'Owner or Administrator privileges required.' });
+    }
+
     const raceNum = Math.max(1, Number(req.body?.raceNum || 1));
     const entries = Array.isArray(req.body?.entries) ? req.body.entries : [];
     if (!entries.length) return res.status(400).json({ error: 'No boat results provided' });
@@ -646,6 +663,9 @@ router.post('/:groupId/results', requireAuth, async (req: AuthRequest, res) => {
 router.get('/:groupId/participants', requireAuth, async (req: AuthRequest, res) => {
   try {
     const { groupId } = req.params;
+    if (!(await canViewGroup(groupId, req.user!.userId))) {
+      return res.status(403).json({ error: 'You do not have access to this event.' });
+    }
     const rawGrp = (await query('SELECT * FROM sailing_groups WHERE id = $1', [groupId]))[0];
     const checkedGrp = await ensureCupGeneratedIfDeadlinePassed(rawGrp);
     const members = await query(`
@@ -890,6 +910,11 @@ async function ensureCupGeneratedIfDeadlinePassed(grp: any) {
 router.post('/:groupId/match-race/generate', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const { groupId } = req.params;
+    const role = await getMemberRole(groupId, req.user!.userId);
+    if (role !== 'owner' && role !== 'admin') {
+      return res.status(403).json({ error: 'Owner or Administrator privileges required.' });
+    }
+
     const grp = (await query('SELECT * FROM sailing_groups WHERE id = $1', [groupId]))[0];
     if (!grp) return res.status(404).json({ error: 'Event not found' });
 
@@ -908,6 +933,11 @@ router.post('/:groupId/match-race/generate', requireAuth, async (req: AuthReques
 router.post('/:groupId/match-race/activate', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const { groupId } = req.params;
+    const role = await getMemberRole(groupId, req.user!.userId);
+    if (role !== 'owner' && role !== 'admin') {
+      return res.status(403).json({ error: 'Owner or Administrator privileges required.' });
+    }
+
     const { matchId } = req.body;
     const grp = (await query('SELECT * FROM sailing_groups WHERE id = $1', [groupId]))[0];
     if (!grp || !grp.match_race_cfg?.bracket) return res.status(404).json({ error: 'Cup not formed yet' });
@@ -931,6 +961,11 @@ router.post('/:groupId/match-race/activate', requireAuth, async (req: AuthReques
 router.post('/:groupId/match-race/advance', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const { groupId } = req.params;
+    const role = await getMemberRole(groupId, req.user!.userId);
+    if (role !== 'owner' && role !== 'admin') {
+      return res.status(403).json({ error: 'Owner or Administrator privileges required.' });
+    }
+
     const { matchId, winnerBoatId } = req.body;
     const grp = (await query('SELECT * FROM sailing_groups WHERE id = $1', [groupId]))[0];
     if (!grp || !grp.match_race_cfg?.bracket) return res.status(404).json({ error: 'Cup not formed yet' });
@@ -1006,6 +1041,11 @@ router.post('/:groupId/match-race/advance', requireAuth, async (req: AuthRequest
 router.post('/:groupId/match-race/finish-boat', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const { groupId } = req.params;
+    const role = await getMemberRole(groupId, req.user!.userId);
+    if (role !== 'owner' && role !== 'admin') {
+      return res.status(403).json({ error: 'Owner or Administrator privileges required.' });
+    }
+
     const { matchId, boatId } = req.body;
     const grp = (await query('SELECT * FROM sailing_groups WHERE id = $1', [groupId]))[0];
     if (!grp || !grp.match_race_cfg?.bracket) return res.status(404).json({ error: 'Cup not formed yet' });
