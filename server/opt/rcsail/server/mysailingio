@@ -348,6 +348,12 @@ ENVEOF
                 reverse_proxy api:3000
         }
 
+        handle /doc/* {
+                root * /srv
+                header Cache-Control "no-store, must-revalidate"
+                file_server
+        }
+
         handle {
                 root * /srv/public
                 try_files {path} /index.html

@@ -1618,8 +1618,8 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
 <div class="touch-helm-dock" id="mobileHelmDock">
   <div class="th-group">
     <span class="th-lbl">SHEET</span>
-    <button type="button" class="th-btn" data-simkey="up" onpointerdown="bindTouchKey(event,this,'up')" onpointerup="releaseTouchKey(event,this,'up')" onpointercancel="releaseTouchKey(event,this,'up')">IN<span class="th-sub">TRIM</span></button>
-    <button type="button" class="th-btn" data-simkey="down" onpointerdown="bindTouchKey(event,this,'down')" onpointerup="releaseTouchKey(event,this,'down')" onpointercancel="releaseTouchKey(event,this,'down')">OUT<span class="th-sub">EASE</span></button>
+    <button type="button" class="th-btn" data-simkey="down" onpointerdown="bindTouchKey(event,this,'down')" onpointerup="releaseTouchKey(event,this,'down')" onpointercancel="releaseTouchKey(event,this,'down')">IN<span class="th-sub">TRIM</span></button>
+    <button type="button" class="th-btn" data-simkey="up" onpointerdown="bindTouchKey(event,this,'up')" onpointerup="releaseTouchKey(event,this,'up')" onpointercancel="releaseTouchKey(event,this,'up')">OUT<span class="th-sub">EASE</span></button>
   </div>
   <div class="th-group" id="thManualPad">
     <button type="button" class="th-btn port" data-simkey="left" onpointerdown="bindTouchKey(event,this,'left')" onpointerup="releaseTouchKey(event,this,'left')" onpointercancel="releaseTouchKey(event,this,'left')">&#9664;<span class="th-sub">PORT</span></button>
@@ -3746,9 +3746,29 @@ function unlockAndSpeak(text) {
     iosSpeechUnlocked = true;
   } catch (_) {}
 }
-function onFirstUserGesture() {
+let webAudioUnlocked = false;
+function unlockWebAudio() {
   try {
-    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted')) {
+      audioCtx.resume();
+    }
+    if (audioCtx && !webAudioUnlocked) {
+      const buf = audioCtx.createBuffer(1, 1, 22050);
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(audioCtx.destination);
+      src.start(0);
+      webAudioUnlocked = true;
+    }
+  } catch (_) {}
+}
+function onFirstUserGesture() {
+  unlockWebAudio();
+  try {
     if (!iosSpeechUnlocked && document.getElementById('audioCallouts')?.checked) {
       unlockAndSpeak('Voice ready');
     }
@@ -4244,7 +4264,7 @@ const FleetHub = (() => {
     if (!raceAudioEnabled) return;
     try {
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
+      if (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted') audioCtx.resume();
       const now = audioCtx.currentTime;
       const osc = audioCtx.createOscillator();
       const osc2 = audioCtx.createOscillator();
@@ -4270,8 +4290,10 @@ const FleetHub = (() => {
   function toggleRaceAudio() {
     raceAudioEnabled = !raceAudioEnabled;
     safeStorage.set('rc_race_audio', raceAudioEnabled ? 'true' : 'false');
-    const btn = document.getElementById('rcAudioBtn');
-    if (btn) btn.textContent = raceAudioEnabled ? 'Horn: ON' : 'Horn: OFF';
+    ['rcAudioBtn', 'pslHornBtn'].forEach(id => {
+      const b = document.getElementById(id);
+      if (b) b.textContent = raceAudioEnabled ? 'Horn: ON' : 'Horn: OFF';
+    });
     if (raceAudioEnabled) playRaceHorn(440, 0.45, true);
   }
 
@@ -8413,14 +8435,19 @@ async function openUiHelpModal() {
       const res = await fetch('/doc/ui.md?t=' + Date.now());
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const md = await res.text();
+      if (md.trim().startsWith('<!DOCTYPE') || md.trim().startsWith('<html')) {
+        throw new Error('Server returned HTML instead of /doc/ui.md');
+      }
       body.innerHTML = renderMarkdownSafe(md);
       uiHelpLoaded = true;
-      const cdnBase = 'https://' + 'cdn.jsdelivr.net' + '/npm/';
-      await loadScriptOnce(cdnBase + 'mermaid@10/dist/mermaid.min.js');
-      if (window.mermaid) {
-        window.mermaid.initialize({ startOnLoad: false, theme: 'dark' });
-        await window.mermaid.run({ nodes: body.querySelectorAll('.mermaid') });
-      }
+      try {
+        const cdnBase = 'https://' + 'cdn.jsdelivr.net' + '/npm/';
+        await loadScriptOnce(cdnBase + 'mermaid@10/dist/mermaid.min.js');
+        if (window.mermaid) {
+          window.mermaid.initialize({ startOnLoad: false, theme: 'dark' });
+          await window.mermaid.run({ nodes: body.querySelectorAll('.mermaid') });
+        }
+      } catch (_) {}
     } catch (e) {
       body.innerHTML = '<div class="fh-err">Could not load /doc/ui.md: ' + e.message + '</div>';
     }
