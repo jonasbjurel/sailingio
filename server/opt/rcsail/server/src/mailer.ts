@@ -63,8 +63,14 @@ async function deliverMail(to: string, subject: string, html: string, devLog: st
     return;
   }
 
-  const plain = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
-    .replace(/reset_token=([A-Za-z0-9_-]{4})[A-Za-z0-9_-]+/g, 'reset_token=$1...(redacted)');
+  const isTestAddr = to.toLowerCase().endsWith('@test.local');
+  const rawPlain = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (isTestAddr) {
+    const testEntry = `\n=== [${new Date().toISOString()}] ${devLog} ===\nTO: ${to}\nSUBJECT: ${subject}\nBODY: ${rawPlain}\n`;
+    try { fs.appendFileSync('/tmp/test-mails.log', testEntry); } catch {}
+    return;
+  }
+  const plain = rawPlain.replace(/reset_token=([A-Za-z0-9_-]{4})[A-Za-z0-9_-]+/g, 'reset_token=$1...(redacted)');
   const safeDevLog = devLog.replace(/reset_token=([A-Za-z0-9_-]{4})[A-Za-z0-9_-]+/g, 'reset_token=$1...(redacted)');
   const entry = `\n=== [${new Date().toISOString()}] ${safeDevLog} ===\nTO: ${to}\nSUBJECT: ${subject}\nBODY: ${plain}\n`;
   console.log(entry);

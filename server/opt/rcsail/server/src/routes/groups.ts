@@ -1041,12 +1041,17 @@ router.post('/:groupId/match-race/advance', requireAuth, async (req: AuthRequest
 router.post('/:groupId/match-race/finish-boat', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const { groupId } = req.params;
-    const role = await getMemberRole(groupId, req.user!.userId);
-    if (role !== 'owner' && role !== 'admin') {
-      return res.status(403).json({ error: 'Owner or Administrator privileges required.' });
-    }
-
     const { matchId, boatId } = req.body;
+    const role = await getMemberRole(groupId, req.user!.userId);
+    if (!role) {
+      return res.status(403).json({ error: 'Group membership required.' });
+    }
+    if (role !== 'owner' && role !== 'admin') {
+      const ownBoat = await query('SELECT 1 FROM boats WHERE id = $1 AND owner_id = $2 LIMIT 1', [String(boatId || ''), req.user!.userId]);
+      if (ownBoat.length === 0) {
+        return res.status(403).json({ error: 'Owner/Admin privileges or boat ownership required.' });
+      }
+    }
     const grp = (await query('SELECT * FROM sailing_groups WHERE id = $1', [groupId]))[0];
     if (!grp || !grp.match_race_cfg?.bracket) return res.status(404).json({ error: 'Cup not formed yet' });
 

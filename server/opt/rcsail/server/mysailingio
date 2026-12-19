@@ -478,7 +478,7 @@ do_update() {
     if [[ -n "$pg_p" ]]; then
       for _ in 1 2 3 4 5; do
         if docker compose exec -T postgres psql -U "$pg_u" -d postgres -c "ALTER USER \"${pg_u}\" WITH PASSWORD '${pg_p//\'/\'\'}';" >/dev/null 2>&1; then
-          docker compose restart api >/dev/null 2>&1 || true
+          docker compose restart api livekit >/dev/null 2>&1 || true
           break
         fi
         sleep 2

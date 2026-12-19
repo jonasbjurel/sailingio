@@ -308,7 +308,7 @@ async function cleanup() {
       const card2Msg = await alpha.page.locator('#fh-event-msg').innerText();
       assert(card2Msg.includes(`Referral invitation e-mail sent to ${refEmail}`), `Card 2 should confirm referral email, got: "${card2Msg}"`);
 
-      const mailLog1 = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /app/dev-mails.log', { encoding: 'utf8' });
+      const mailLog1 = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /tmp/test-mails.log', { encoding: 'utf8' });
       assert(mailLog1.includes(`Referral to <${refEmail}>`), 'dev-mails.log contains referral email');
 
       // Extract referral URL from log and open in fresh browser context
@@ -358,7 +358,7 @@ async function cleanup() {
       const card2Msg = await alpha.page.locator('#fh-event-msg').innerText();
       assert(card2Msg.includes(`Event invitation sent to ${bravo.email}`), `Expected direct invite confirmation in Card 2, got: "${card2Msg}"`);
 
-      const mailLog = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /app/dev-mails.log', { encoding: 'utf8' });
+      const mailLog = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /tmp/test-mails.log', { encoding: 'utf8' });
       assert(mailLog.includes(`Invite to <${bravo.email}>`) && mailLog.includes('GMT)'), 'Registered invite logged with local time + (GMT)');
 
       // Verify Bravo automatically receives the pending invite in Card 4 within 4 seconds without reload/refresh click
@@ -398,7 +398,7 @@ async function cleanup() {
       await spec.page.click('#fh-btn-req-join');
       await spec.page.waitForTimeout(600);
 
-      const mailLog = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /app/dev-mails.log', { encoding: 'utf8' });
+      const mailLog = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /tmp/test-mails.log', { encoding: 'utf8' });
       assert(mailLog.includes(`Join Request from ${spec.alias} to <${alpha.email}>`) && mailLog.includes('GMT)'), 'Owner join-request email logged with local time + (GMT)');
     });
 
@@ -419,13 +419,13 @@ async function cleanup() {
       assert(updRes, 'Event PATCH succeeded');
       await alpha.page.waitForTimeout(600);
 
-      const mailLogAfterEdit = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /app/dev-mails.log', { encoding: 'utf8' });
+      const mailLogAfterEdit = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /tmp/test-mails.log', { encoding: 'utf8' });
       assert(mailLogAfterEdit.includes(`Event Updated to <${alpha.email}> for "E2E_MailSuite_${RUN_ID}"`) && mailLogAfterEdit.includes('Start Time:'), 'Owner received Event Updated email with Start Time diff');
       assert(mailLogAfterEdit.includes(`Event Updated to <${bravo.email}> for "E2E_MailSuite_${RUN_ID}"`) && mailLogAfterEdit.includes('Start Time:'), 'Participant received Event Updated email with Start Time diff');
 
       // Trigger reminder check immediately via container and verify 1-hour reminder emails
       execSync(`docker compose -f /opt/rcsail/docker-compose.yml exec -T api node -e "import('./dist/routes/groups.js').then(m => m.processEventReminders()).then(() => process.exit(0))"`);
-      const mailLogFinal = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /app/dev-mails.log', { encoding: 'utf8' });
+      const mailLogFinal = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /tmp/test-mails.log', { encoding: 'utf8' });
       assert(mailLogFinal.includes(`1h Reminder to <${alpha.email}> for "E2E_MailSuite_${RUN_ID}"`), 'Owner received 1h Reminder email');
       assert(mailLogFinal.includes(`1h Reminder to <${bravo.email}> for "E2E_MailSuite_${RUN_ID}"`), 'Participant received 1h Reminder email');
 
@@ -440,7 +440,7 @@ async function cleanup() {
       const noRemName = `E2E_NoRem_${RUN_ID}`;
       psql(`UPDATE sailing_groups SET name = '${noRemName}', reminder_sent_at = NULL, start_time = NOW() + INTERVAL '45 minutes' WHERE id = '${mailEvId}';`);
       execSync(`docker compose -f /opt/rcsail/docker-compose.yml exec -T api node -e "import('./dist/routes/groups.js').then(m => m.processEventReminders()).then(() => process.exit(0))"`);
-      const mailLogAfterDisable = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /app/dev-mails.log', { encoding: 'utf8' });
+      const mailLogAfterDisable = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /tmp/test-mails.log', { encoding: 'utf8' });
       assert(
         !mailLogAfterDisable.includes(`for "${noRemName}"`),
         'Expected 1-hour reminder email to be suppressed when E-Mail Reminders checkbox is unchecked'
@@ -540,7 +540,7 @@ async function cleanup() {
       await page.click('#fh-forgot-modal button:has-text("Close")');
 
       // Extract single-use reset URL from dev-mails.log
-      const mailLog = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /app/dev-mails.log', { encoding: 'utf8' });
+      const mailLog = execSync('docker compose -f /opt/rcsail/docker-compose.yml exec -T api cat /tmp/test-mails.log', { encoding: 'utf8' });
       const linkMatch = mailLog.match(new RegExp(`Password Reset for [^<]+ <${pwdEmail}> \\| Username: ${pwdUser} \\| Link: (https?://[^\\s]+reset_token=[a-f0-9]+)`));
       assert(linkMatch, 'Password reset email with username and unique reset_token link found in dev-mails.log');
 
@@ -1612,7 +1612,7 @@ async function cleanup() {
       assert(evId.length > 0, 'Created event for CLI mail commands test');
       psql(`UPDATE sailing_groups SET start_time = '${startIso}' WHERE id = '${evId}';`);
 
-      const readDevLog = () => execSync('docker compose exec -T api sh -c "cat /app/dev-mails.log 2>/dev/null || true"', {
+      const readDevLog = () => execSync('docker compose exec -T api sh -c "cat /tmp/test-mails.log 2>/dev/null || true"', {
         cwd: '/opt/rcsail',
         encoding: 'utf8'
       });
