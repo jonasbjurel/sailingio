@@ -461,7 +461,30 @@ do_update() {
     ' "${COMPOSE_DIR}/Caddyfile"
   fi
   setup_test_bench
+  if [[ -f "${COMPOSE_DIR}/Caddyfile" ]] && grep -q "Access-Control-Allow-Origin" "${COMPOSE_DIR}/Caddyfile"; then
+    node -e '
+      const fs = require("fs");
+      let cf = fs.readFileSync(process.argv[1], "utf8");
+      cf = cf.replace(/\s*@corsPreflight method OPTIONS[\s\S]*?handle @corsPreflight \{[\s\S]*?\}\s*/g, "\n\n");
+      cf = cf.replace(/^[ \t]*header Access-Control-Allow-(Origin|Credentials).*\n?/gm, "");
+      fs.writeFileSync(process.argv[1], cf, "utf8");
+    ' "${COMPOSE_DIR}/Caddyfile"
+  fi
   cd "$COMPOSE_DIR" && docker compose up -d --build
+  if [[ -f "${COMPOSE_DIR}/.env" ]]; then
+    local pg_u pg_p
+    pg_u=$(grep -E '^POSTGRES_USER=' "${COMPOSE_DIR}/.env" | cut -d= -f2- || echo "rcsail")
+    pg_p=$(grep -E '^POSTGRES_PASSWORD=' "${COMPOSE_DIR}/.env" | cut -d= -f2- || true)
+    if [[ -n "$pg_p" ]]; then
+      for _ in 1 2 3 4 5; do
+        if docker compose exec -T postgres psql -U "$pg_u" -d postgres -c "ALTER USER \"${pg_u}\" WITH PASSWORD '${pg_p//\'/\'\'}';" >/dev/null 2>&1; then
+          docker compose restart api >/dev/null 2>&1 || true
+          break
+        fi
+        sleep 2
+      done
+    fi
+  fi
   green "Updated to ${VERSION_REF} as ${SERVICE_USER}."
 }
 
