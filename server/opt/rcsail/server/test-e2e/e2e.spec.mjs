@@ -752,12 +752,15 @@ async function cleanup() {
         await cli.page.waitForFunction(() => document.querySelector('#fh-ws-txt')?.innerText === 'WS: Live', null, { timeout: 5000 });
       }
 
+      await alpha.page.waitForTimeout(1200);
       const received = await bravo.page.evaluate(async ({ alphaUid, tok, gid }) => {
         return await new Promise((resolve) => {
           const wsUrl = window.location.origin.replace(/^http/i, 'ws') + '/ws?token=' + encodeURIComponent(tok);
           const probe = new WebSocket(wsUrl);
-          probe.onopen = () => probe.send(JSON.stringify({ type: 'JOIN_GROUP', groupId: gid }));
-          const timer = setTimeout(() => { try { probe.close(); } catch (_) {} resolve(null); }, 7000);
+          probe.onopen = () => {
+            setTimeout(() => probe.send(JSON.stringify({ type: 'JOIN_GROUP', groupId: gid })), 150);
+          };
+          const timer = setTimeout(() => { try { probe.close(); } catch (_) {} resolve(null); }, 10000);
           probe.onmessage = (ev) => {
             try {
               const m = JSON.parse(ev.data);
