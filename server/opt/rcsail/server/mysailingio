@@ -1376,7 +1376,7 @@ collect_kpi_sample() {
   [[ -z "$free_mem_mb" ]] && free_mem_mb=0
   [[ -z "$free_disk_mb" ]] && free_disk_mb=0
 
-  app_json=$(cd "$COMPOSE_DIR" && docker compose exec -T api node -e 'const p=process.env.PORT||8080;fetch("http://127.0.0.1:"+p+"/api/internal/kpi").then(r=>r.text()).then(t=>process.stdout.write(t)).catch(()=>process.stdout.write("{}"))' 2>/dev/null || echo "{}")
+  app_json=$(cd "$COMPOSE_DIR" && docker compose exec -T api node -e 'const p=process.env.PORT||3000;fetch("http://127.0.0.1:"+p+"/api/internal/kpi").then(r=>r.text()).then(t=>process.stdout.write(t)).catch(()=>process.stdout.write("{}"))' 2>/dev/null || echo "{}")
   users=$(printf "%s" "$app_json" | node -e 'let d="";process.stdin.on("data",c=>d+=c);process.stdin.on("end",()=>{try{console.log(JSON.parse(d).loggedInUsers||0)}catch{console.log(0)}})' 2>/dev/null || echo "0")
   events=$(printf "%s" "$app_json" | node -e 'let d="";process.stdin.on("data",c=>d+=c);process.stdin.on("end",()=>{try{console.log(JSON.parse(d).activeEvents||0)}catch{console.log(0)}})' 2>/dev/null || echo "0")
   bots=$(printf "%s" "$app_json" | node -e 'let d="";process.stdin.on("data",c=>d+=c);process.stdin.on("end",()=>{try{console.log(JSON.parse(d).activeBots||0)}catch{console.log(0)}})' 2>/dev/null || echo "0")

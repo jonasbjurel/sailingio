@@ -1758,7 +1758,7 @@ async function cleanup() {
 
       const { execSync } = await import('node:child_process');
       const raw = execSync(
-        `docker compose exec -T api node -e 'const p=process.env.PORT||8080;fetch("http://127.0.0.1:"+p+"/api/internal/kpi").then(r=>r.text()).then(t=>process.stdout.write(t))'`,
+        `docker compose exec -T api node -e 'const p=process.env.PORT||3000;fetch("http://127.0.0.1:"+p+"/api/internal/kpi").then(r=>r.text()).then(t=>process.stdout.write(t))'`,
         { cwd: process.cwd().replace(/\/test-e2e$/, '') }
       ).toString();
       const kpi = JSON.parse(raw);
