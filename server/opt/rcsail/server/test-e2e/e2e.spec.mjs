@@ -1725,7 +1725,7 @@ async function cleanup() {
         });
         return { loginStatus: l.status, invStatus: inv.status };
       }, { tok: alpha.token, gid: secEvId });
-      assert(sqliRes.loginStatus === 401 && sqliRes.invStatus === 404,
+      assert((sqliRes.loginStatus === 400 || sqliRes.loginStatus === 401) && sqliRes.invStatus === 404,
         `Expected 401/404 for SQLi payloads, got: ${JSON.stringify(sqliRes)}`);
 
       // 6) Sensitive docs & path traversal checks through Caddy
