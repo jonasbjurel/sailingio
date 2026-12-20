@@ -56,6 +56,8 @@ usage() {
   echo "  mysailingio --delete-user <email|alias> | --delete-event <name|uuid>"
   echo "  mysailingio --restore [timestamp|sql_file]"
   echo "  mysailingio --supervise <start|stop> [--mailto <email>] [--consecutive <N>] [--interval <minutes>]"
+  echo "  mysailingio --kpi <start|stop> [--interval <seconds>]"
+  echo "  mysailingio --get-kpi <csv|highCPU|lowMEM|max-users|max-events|max-bots> [--file <filename>]"
   echo "  mysailingio --start [service] | --stop [service] | --restart [service] | --test | --reconfigure | --backup | --status | --logs [service] | --reset | --uninstall | --help"
 }
 
