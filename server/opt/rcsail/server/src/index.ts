@@ -39,7 +39,7 @@ ensureKpiSchema().catch((e) => console.error("KPI schema init error:", e));
 
 app.get("/api/internal/kpi", async (req, res) => {
   const ip = req.socket.remoteAddress || "";
-  const isInternal = ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1" || /^::ffff:(10.|172.(1[6-9]|2[0-9]|3[01]).|192.168.)/.test(ip) || /^(10.|172.(1[6-9]|2[0-9]|3[01]).|192.168.)/.test(ip);
+  const isInternal = (ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1") && !req.headers["x-forwarded-for"];
   if (!isInternal) return res.status(403).json({ error: "Forbidden" });
   try {
     const { loggedInUsers, activeBots } = getLiveKpiCounts();
