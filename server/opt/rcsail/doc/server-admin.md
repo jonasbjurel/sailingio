@@ -157,6 +157,10 @@ Installed at `/opt/rcsail/server/mysailingio` and symlinked to `/usr/local/bin/m
 | `sudo mysailingio --test` | Executes the 30-test headless Chromium Playwright & API E2E suite against the live stack (using isolated `@test.local` accounts and automatic database cleanup). |
 | `sudo mysailingio --supervise start --mailto <email> [--consecutive N] [--interval M]` | Starts background health supervision running `--test` every `M` minutes and emailing `<email>` after `N` consecutive failures. |
 | `sudo mysailingio --supervise stop` | Stops the background supervision worker and removes its PID file. |
+
+| `sudo mysailingio --kpi start [--interval S]` | Starts background KPI time-series sampling every `S` seconds (default: `60`) into PostgreSQL (`cpu_load`, `free_mem_mb`, `free_disk_mb`, `logged_in_users`, `active_events`, `active_bots`). |
+| `sudo mysailingio --kpi stop` | Stops the background KPI time-series collector and removes its PID file. |
+| `sudo mysailingio --get-kpi <csv\|highCPU\|lowMEM\|max-users\|max-events\|max-bots> [--file <name>]` | Exports all KPI samples to CSV (with timestamps) when `csv` is given, or prints the timestamped row matching the peak/trough criterion. |
 | `sudo mysailingio --list-users` | Lists all registered skippers (`id`, `email`, `alias`, boat count, creation date). |
 | `sudo mysailingio --list-events` | Lists all sailing events (`id`, `name`, `type`, `mode`, `owner`, member count, UTC start time). |
 | `sudo mysailingio --delete-user [<email\|alias\|uuid>]` | Permanently deletes a user and cascades to their boats/events after `DELETE` confirmation. |
