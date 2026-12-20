@@ -12,11 +12,16 @@ import { validateStartupConfig } from './config.js';
 validateStartupConfig();
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 const rawCors = (process.env.CORS_ALLOWED_ORIGINS || '').trim();
-const corsOrigin = rawCors ? rawCors.split(',').map(o => o.trim()).filter(Boolean) : '*';
+const siteAddr = (process.env.SITE_ADDRESS || '').trim();
+const defaultOrigins = siteAddr
+  ? [siteAddr.startsWith('http') ? siteAddr : `https://${siteAddr}`, 'http://127.0.0.1:3000', 'http://localhost:3000']
+  : true;
+const corsOrigin = rawCors ? rawCors.split(',').map(o => o.trim()).filter(Boolean) : defaultOrigins;
 app.use(cors({ origin: corsOrigin }));
-app.use(express.json());
+app.use(express.json({ limit: '100kb' }));
 
 // Health check for the client's "Test Connection" button
 app.get('/api/health', (_req, res) => {

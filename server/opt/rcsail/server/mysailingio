@@ -324,6 +324,14 @@ ENVEOF
 {$SITE_ADDRESS} {
         {$TLS_DIRECTIVE}
 
+        header {
+                X-Content-Type-Options "nosniff"
+                X-Frame-Options "SAMEORIGIN"
+                Referrer-Policy "strict-origin-when-cross-origin"
+                Permissions-Policy "camera=(), geolocation=(self), microphone=(self)"
+                -Server
+        }
+
         handle_path /rtc* {
                 reverse_proxy livekit:7880
         }
@@ -337,6 +345,12 @@ ENVEOF
         }
 
         handle /doc/ui.md {
+                root * /srv
+                header Cache-Control "no-store, must-revalidate"
+                file_server
+        }
+
+        handle /doc/images/* {
                 root * /srv
                 header Cache-Control "no-store, must-revalidate"
                 file_server

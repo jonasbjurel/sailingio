@@ -65,6 +65,11 @@ router.delete('/:groupId/events/:eventId', requireAuth, async (req: AuthRequest,
 
 // POST /api/groups/:groupId/events/:eventId/rsvp
 router.post('/:groupId/events/:eventId/rsvp', requireAuth, async (req: AuthRequest, res: Response) => {
+  const member = await query(`SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2`, [req.params.groupId, req.user!.userId]);
+  if (member.length === 0) {
+    res.status(403).json({ error: 'Must be a confirmed group member to RSVP.' });
+    return;
+  }
   const { status, boatId } = req.body; // 'going' | 'maybe' | 'declined'
   if (!['going', 'maybe', 'declined'].includes(status)) {
     res.status(400).json({ error: 'Invalid RSVP status.' });

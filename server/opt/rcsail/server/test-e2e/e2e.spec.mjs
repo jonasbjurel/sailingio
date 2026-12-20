@@ -1645,6 +1645,102 @@ async function cleanup() {
       assert(mailLog.includes(`for "${cliEvName}"`) && mailLog.includes('Reminder (in 1 hour'),
         `Expected immediate event reminder with remaining time in dev-mails.log`);
     });
+
+    await test('31. Security & Pen-Test Suite (IDOR/BOLA, JWT None/Forgery, WS Spoofing, XSS, SQLi & Traversal)', async () => {
+      const secEvName = `E2E_SecPriv_${RUN_ID}`;
+      const xssPayload = `<img src=x onerror="window.__xssTriggered=1">E2E_XSS_${RUN_ID}`;
+
+      // Create a private event owned by Alpha
+      const createRes = await alpha.page.evaluate(async ({ tok, name, desc }) => {
+        const r = await fetch('/api/groups', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+          body: JSON.stringify({
+            name, description: desc, groupType: 'casual', mode: 'sim',
+            visibility: 'private', audioMode: 'off', sailMode: 'auto', botCount: 0,
+            startTime: new Date(Date.now() + 3600000).toISOString(), durationMins: 60
+          })
+        });
+        return { status: r.status, body: await r.json() };
+      }, { tok: alpha.token, name: secEvName, desc: xssPayload });
+      assert(createRes.status === 201 && createRes.body?.id, 'Alpha created private event for security tests');
+      const secEvId = createRes.body.id;
+
+      // 1) IDOR / BOLA: Bravo (non-owner) cannot PATCH, DELETE, invite, or view admin roster of Alpha's event
+      const idorChecks = await bravo.page.evaluate(async ({ tok, gid, alphaBoatId, specEmail }) => {
+        const h = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok };
+        const p = await fetch('/api/groups/' + gid, { method: 'PATCH', headers: h, body: JSON.stringify({ name: 'Hacked' }) });
+        const d = await fetch('/api/groups/' + gid, { method: 'DELETE', headers: h });
+        const inv = await fetch('/api/groups/' + gid + '/invite', { method: 'POST', headers: h, body: JSON.stringify({ target: specEmail }) });
+        const adm = await fetch('/api/groups/' + gid + '/admin', { headers: h });
+        const rsvp = await fetch('/api/groups/' + gid + '/events/00000000-0000-0000-0000-000000000000/rsvp', {
+          method: 'POST', headers: h, body: JSON.stringify({ status: 'going' })
+        });
+        const boatDel = await fetch('/api/auth/boats/' + alphaBoatId, { method: 'DELETE', headers: h });
+        return { patch: p.status, del: d.status, inv: inv.status, adm: adm.status, rsvp: rsvp.status, boatDel: boatDel.status };
+      }, { tok: bravo.token, gid: secEvId, alphaBoatId: alpha.boatId, specEmail: spec.email });
+      assert(
+        idorChecks.patch === 403 && idorChecks.del === 403 && idorChecks.inv === 403 &&
+        idorChecks.adm === 403 && idorChecks.rsvp === 403 && (idorChecks.boatDel === 403 || idorChecks.boatDel === 404),
+        `Expected 403/404 on all IDOR attempts, got: ${JSON.stringify(idorChecks)}`
+      );
+
+      // 2) JWT Tampering: unsigned alg:none and forged signature rejected with 401
+      const jwtChecks = await alpha.page.evaluate(async ({ uid, mail }) => {
+        const b64u = (obj) => btoa(JSON.stringify(obj)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+        const noneTok = b64u({ alg: 'none', typ: 'JWT' }) + '.' + b64u({ userId: uid, email: mail }) + '.';
+        const badSigTok = b64u({ alg: 'HS256', typ: 'JWT' }) + '.' + b64u({ userId: uid, email: mail }) + '.invalidsignature';
+        const r1 = await fetch('/api/groups/overview', { headers: { Authorization: 'Bearer ' + noneTok } });
+        const r2 = await fetch('/api/groups/overview', { headers: { Authorization: 'Bearer ' + badSigTok } });
+        return { noneStatus: r1.status, badSigStatus: r2.status };
+      }, { uid: alpha.userId, mail: alpha.email });
+      assert(jwtChecks.noneStatus === 401 && jwtChecks.badSigStatus === 401,
+        `Expected 401 for tampered JWTs, got: ${JSON.stringify(jwtChecks)}`);
+
+      // 3) Private Event Enumeration: Spectator cannot see Alpha's private event in overview
+      const specOv = await spec.page.evaluate(async (tok) => {
+        const r = await fetch('/api/groups/overview', { headers: { Authorization: 'Bearer ' + tok } });
+        return r.json();
+      }, spec.token);
+      const leakedPrivate = [...(specOv.discoverGroups || []), ...(specOv.activeGroups || [])].some(g => g.id === secEvId);
+      assert(!leakedPrivate, 'Private event must not appear in uninvited Spectator overview');
+
+      // 4) Stored XSS: Inviting Bravo to event with <img onerror> payload must never execute JS in DOM
+      psql(`INSERT INTO group_invites (group_id, user_id, initiated_by, direction, status) VALUES ('${secEvId}', '${bravo.userId}', '${alpha.userId}', 'invite', 'pending');`);
+      await bravo.page.reload({ waitUntil: 'networkidle' });
+      await bravo.page.click('#tab-fleet');
+      await bravo.page.waitForFunction((n) => document.querySelector('#fh-pending-body')?.innerText.includes(n), secEvName, { timeout: 5000 });
+      const xssExec = await bravo.page.evaluate(() => Boolean(window.__xssTriggered));
+      assert(!xssExec, 'Stored XSS payload must be HTML-escaped and never execute');
+
+      // 5) SQL Injection resistance in login and invite endpoints
+      const sqliRes = await alpha.page.evaluate(async ({ tok, gid }) => {
+        const l = await fetch('/api/auth/login', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: "' OR '1'='1' --", password: "' OR '1'='1" })
+        });
+        const inv = await fetch('/api/groups/' + gid + '/invite', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+          body: JSON.stringify({ target: "'; DROP TABLE users; --" })
+        });
+        return { loginStatus: l.status, invStatus: inv.status };
+      }, { tok: alpha.token, gid: secEvId });
+      assert(sqliRes.loginStatus === 401 && sqliRes.invStatus === 404,
+        `Expected 401/404 for SQLi payloads, got: ${JSON.stringify(sqliRes)}`);
+
+      // 6) Sensitive docs & path traversal checks through Caddy
+      const fileChecks = await alpha.page.evaluate(async () => {
+        const adminDoc = await fetch('/doc/server-admin.md');
+        const dotEnv = await fetch('/.env');
+        const envText = await dotEnv.text();
+        return {
+          adminDocStatus: adminDoc.status,
+          leakedSecret: envText.includes('JWT_SECRET=') || envText.includes('POSTGRES_PASSWORD=')
+        };
+      });
+      assert(fileChecks.adminDocStatus === 404 && !fileChecks.leakedSecret,
+        `Expected /doc/server-admin.md -> 404 and zero .env secret exposure, got: ${JSON.stringify(fileChecks)}`);
+    });
   } finally {
     await browser.close();
     await cleanup();

@@ -212,7 +212,7 @@ function buildMatchRaceBracket(members: Array<{ user_id: string; alias: string }
   };
 }
 export function attachFleetWebSocketHub(server: http.Server): void {
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
 
   wss.on('connection', async (ws, req) => {
     try {
@@ -272,12 +272,14 @@ export function attachFleetWebSocketHub(server: http.Server): void {
 
             let boatName = 'RC Sailboat';
             let hullColor = '#00E5FF';
+            let verifiedBoatId: string | null = null;
             if (msg.boatId) {
               const boatRows = await query(
                 'SELECT boat_name, hull_color FROM boats WHERE id = $1 AND owner_id = $2',
                 [msg.boatId, meta.userId]
               );
               if (boatRows.length > 0) {
+                verifiedBoatId = msg.boatId;
                 boatName = boatRows[0].boat_name;
                 hullColor = boatRows[0].hull_color;
                 await query(
@@ -289,7 +291,7 @@ export function attachFleetWebSocketHub(server: http.Server): void {
 
             meta.activeGroupId = msg.groupId;
             meta.role = memberRows[0].role;
-            meta.activeBoatId = msg.boatId || null;
+            meta.activeBoatId = verifiedBoatId;
             meta.boatName = boatName;
             meta.hullColor = hullColor;
 
