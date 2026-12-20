@@ -1402,8 +1402,11 @@ do_get_kpi() {
   case "$GET_KPI_MODE" in
     csv)
       local out_file="${KPI_FILE:-mysailingio-kpi-$(date +%Y%m%d-%H%M%S).csv}"
-      local sql="SELECT to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS timestamp, cpu_load, free_mem_mb, free_disk_mb, logged_in_users, active_events, active_bots FROM kpi_metrics ORDER BY recorded_at ASC;"
-      (cd "$COMPOSE_DIR" && docker compose exec -T postgres psql -U rcsail -d rcsail --csv -c "$sql") > "$out_file"
+      local sql="SELECT to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), cpu_load, free_mem_mb, free_disk_mb, logged_in_users, active_events, active_bots FROM kpi_metrics ORDER BY recorded_at ASC;"
+      {
+        printf "Timestamp (UTC),CPU Load (1m avg),Free Memory (MB),Free Disk (MB),Logged-In Users (count),Active Events (count),Active Bots (count)\n"
+        (cd "$COMPOSE_DIR" && docker compose exec -T postgres psql -U rcsail -d rcsail -t -A -F ',' -c "$sql")
+      } > "$out_file"
       green "Exported KPI CSV to ${out_file}"
       return 0
       ;;
@@ -1432,7 +1435,7 @@ do_get_kpi() {
   IFS="$sep" read -r ts cpu mem disk users events bots <<< "$row"
   echo "${label}: timestamp=${ts} | cpu_load=${cpu} | free_mem_mb=${mem} | free_disk_mb=${disk} | logged_in_users=${users} | active_events=${events} | active_bots=${bots}"
   if [[ -n "$KPI_FILE" ]]; then
-    printf "timestamp,cpu_load,free_mem_mb,free_disk_mb,logged_in_users,active_events,active_bots\n%s,%s,%s,%s,%s,%s,%s\n"       "$ts" "$cpu" "$mem" "$disk" "$users" "$events" "$bots" > "$KPI_FILE"
+    printf "Timestamp (UTC),CPU Load (1m avg),Free Memory (MB),Free Disk (MB),Logged-In Users (count),Active Events (count),Active Bots (count)\n%s,%s,%s,%s,%s,%s,%s\n"       "$ts" "$cpu" "$mem" "$disk" "$users" "$events" "$bots" > "$KPI_FILE"
     green "Saved matching KPI row to ${KPI_FILE}"
   fi
 }
