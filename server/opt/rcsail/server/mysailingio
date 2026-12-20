@@ -1461,7 +1461,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --mailto)      SUPERVISE_MAILTO="${2:?Missing email for --mailto}"; shift 2 ;;
     --consecutive) SUPERVISE_CONSECUTIVE="${2:?Missing count for --consecutive}"; shift 2 ;;
-    --interval)    SUPERVISE_INTERVAL="${2:?Missing minutes for --interval}"; shift 2 ;;
+    --kpi)         ACTION="kpi"; KPI_ACTION="${2:?Missing start|stop for --kpi}"; shift 2 ;;
+    --get-kpi)     ACTION="get_kpi"; GET_KPI_MODE="${2:?Missing mode for --get-kpi}"; shift 2 ;;
+    --file)        KPI_FILE="${2:?Missing filename for --file}"; shift 2 ;;
+    --interval)    SUPERVISE_INTERVAL="${2:?Missing minutes for --interval}"; KPI_INTERVAL="${2}"; shift 2 ;;
     --install)   ACTION="install"; shift ;;
     --update)    ACTION="update"; shift ;;
     --backup)    ACTION="backup"; shift ;;
