@@ -1490,7 +1490,11 @@ async function cleanup() {
       await bravo.page.selectOption('#fh-active-select', evId);
       await bravo.page.waitForSelector('#fh-consent-modal.open', { timeout: 4000 });
       await bravo.page.click('#fh-consent-modal button:has-text("Approve & Enter Event")');
-      await bravo.page.waitForTimeout(1000);
+      await bravo.page.waitForFunction(
+        () => (window.FleetHub?.getPeerBoats ? window.FleetHub.getPeerBoats() : []).some(p => p.isBot),
+        null,
+        { timeout: 5000 }
+      );
 
       const bravoSync = await bravo.page.evaluate(() => {
         const wps = getWaypoints();
