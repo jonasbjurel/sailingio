@@ -284,7 +284,11 @@ router.patch('/boats/:boatId', requireAuth, async (req: AuthRequest, res: Respon
 
 // DELETE /api/auth/boats/:boatId
 router.delete('/boats/:boatId', requireAuth, async (req: AuthRequest, res: Response) => {
-  await query(`DELETE FROM boats WHERE id = $1 AND owner_id = $2`, [req.params.boatId, req.user!.userId]);
+  const rows = await query(`DELETE FROM boats WHERE id = $1 AND owner_id = $2 RETURNING id`, [req.params.boatId, req.user!.userId]);
+  if (rows.length === 0) {
+    res.status(404).json({ error: 'Boat not found.' });
+    return;
+  }
   res.json({ deleted: true });
 });
 
