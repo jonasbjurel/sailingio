@@ -551,6 +551,43 @@ do_test() {
   cyan "Running Sailingio E2E & GUI Test Bench against https://${site_addr}..."
   cd "$test_dir"
   SITE_ADDRESS="$site_addr" npm test
+
+  cyan "Running PID-aware CLI KPI Collector & CSV verification..."
+  local kpi_was_running=0
+  if [[ -f "$KPI_PID_FILE" ]] && kill -0 "$(cat "$KPI_PID_FILE")" 2>/dev/null; then
+    kpi_was_running=1
+  fi
+
+  local test_started_at tmp_csv
+  test_started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  tmp_csv=$(mktemp /tmp/mysailingio-kpi-test.XXXXXX.csv)
+
+  if [[ "$kpi_was_running" -eq 0 ]]; then
+    KPI_ACTION="start"
+    KPI_INTERVAL="60"
+    do_kpi
+    sleep 2
+  fi
+
+  GET_KPI_MODE="csv"
+  KPI_FILE="$tmp_csv"
+  do_get_kpi
+  grep -q "^Timestamp (UTC),CPU Load (1m avg),Free Memory (MB),Free Disk (MB),Logged-In Users (count),Active Events (count),Active Bots (count)$" "$tmp_csv"
+  [[ $(wc -l < "$tmp_csv") -ge 2 ]]
+
+  GET_KPI_MODE="highCPU"
+  KPI_FILE=""
+  local peak_out
+  peak_out=$(do_get_kpi)
+  [[ "$peak_out" == *"Highest CPU Load: timestamp="* ]]
+  rm -f "$tmp_csv"
+
+  if [[ "$kpi_was_running" -eq 0 ]]; then
+    KPI_ACTION="stop"
+    do_kpi
+    (cd "$COMPOSE_DIR" && docker compose exec -T postgres psql -U rcsail -d rcsail -c "DELETE FROM kpi_metrics WHERE recorded_at >= '${test_started_at}';" >/dev/null 2>&1) || true
+  fi
+  green "CLI KPI verification passed (ongoing monitoring untouched)."
 }
 
 send_supervise_mail() {
