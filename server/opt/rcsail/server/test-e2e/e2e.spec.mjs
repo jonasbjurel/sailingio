@@ -1749,7 +1749,7 @@ async function cleanup() {
         `Expected /doc/server-admin.md -> 404 and zero .env secret exposure, got: ${JSON.stringify(fileChecks)}`);
     });
 
-    await runTest("32. Internal KPI Endpoint Isolation & Live Metrics", async () => {
+    await test("32. Internal KPI Endpoint Isolation & Live Metrics", async () => {
       const extStatus = await alpha.page.evaluate(async () => {
         const res = await fetch('/api/internal/kpi');
         return res.status;
