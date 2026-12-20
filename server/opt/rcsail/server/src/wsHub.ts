@@ -595,3 +595,9 @@ export function attachFleetWebSocketHub(server: http.Server): void {
     }
   }, weatherTickMs);
 }
+
+export function getLiveKpiCounts(): { loggedInUsers: number; activeBots: number } {
+  let activeBots = 0;
+  for (const bots of groupBots.values()) activeBots += bots.length;
+  return { loggedInUsers: clients.size, activeBots };
+}

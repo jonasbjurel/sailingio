@@ -6,7 +6,8 @@ import authRoutes from './routes/auth.js';
 import groupRoutes, { processEventReminders } from './routes/groups.js';
 import eventRoutes from './routes/events.js';
 import voiceRoutes from './routes/voice.js';
-import { attachFleetWebSocketHub } from './wsHub.js';
+import { attachFleetWebSocketHub, getLiveKpiCounts } from './wsHub.js';
+import { query, ensureKpiSchema } from './db.js';
 import { validateStartupConfig } from './config.js';
 
 validateStartupConfig();
@@ -34,6 +35,24 @@ app.use('/api/groups', eventRoutes);
 app.use('/api/groups', voiceRoutes);
 
 const server = http.createServer(app);
+ensureKpiSchema().catch((e) => console.error("KPI schema init error:", e));
+
+app.get("/api/internal/kpi", async (req, res) => {
+  const ip = req.socket.remoteAddress || "";
+  const isInternal = ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1" || /^::ffff:(10.|172.(1[6-9]|2[0-9]|3[01]).|192.168.)/.test(ip) || /^(10.|172.(1[6-9]|2[0-9]|3[01]).|192.168.)/.test(ip);
+  if (!isInternal) return res.status(403).json({ error: "Forbidden" });
+  try {
+    const { loggedInUsers, activeBots } = getLiveKpiCounts();
+    const evRows = await query<{ cnt: string }>(
+      "SELECT COUNT(*)::text AS cnt FROM sailing_groups WHERE NOW() >= (start_time - INTERVAL '5 minutes') AND NOW() <= (start_time + (duration_mins || ' minutes')::interval)"
+    );
+    const activeEvents = parseInt(evRows[0]?.cnt || "0", 10);
+    res.json({ loggedInUsers, activeEvents, activeBots });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 attachFleetWebSocketHub(server);
 setInterval(() => { void processEventReminders(); }, 60000);
 void processEventReminders();

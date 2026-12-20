@@ -9,6 +9,12 @@ COMPOSE_DIR="$APP_DIR"
 BACKUP_DIR="/var/backups/mysailingio"
 SUPERVISE_PID_FILE="${BACKUP_DIR}/mysailingio-supervise.pid"
 SUPERVISE_LOG_FILE="${BACKUP_DIR}/mysailingio-supervise.log"
+KPI_PID_FILE="${BACKUP_DIR}/mysailingio-kpi.pid"
+KPI_LOG_FILE="${BACKUP_DIR}/mysailingio-kpi.log"
+KPI_ACTION=""
+KPI_INTERVAL="60"
+GET_KPI_MODE=""
+KPI_FILE=""
 ORIGINAL_ARGS=("$@")
 GH_HOST="github.com"
 GH_PATH="jonasbjurel/sailingio.git"
@@ -514,6 +520,11 @@ do_status() {
       green "Supervision: RUNNING (PID $(cat "$SUPERVISE_PID_FILE"))"
     else
       echo "Supervision: STOPPED"
+    fi
+    if [[ -f "$KPI_PID_FILE" ]] && kill -0 "$(cat "$KPI_PID_FILE")" 2>/dev/null; then
+      green "KPI Collector: RUNNING (PID $(cat "$KPI_PID_FILE"))"
+    else
+      echo "KPI Collector: STOPPED"
     fi
     docker compose ps
   else
@@ -1306,6 +1317,10 @@ do_uninstall() {
     SUPERVISE_ACTION="stop"
     do_supervise || true
   fi
+  if [[ -f "$KPI_PID_FILE" ]]; then
+    KPI_ACTION="stop"
+    do_kpi || true
+  fi
   do_backup
   [[ -f "${APP_DIR}/docker-compose.yml" ]] && (cd "$COMPOSE_DIR" && docker compose down -v)
   rm -f /usr/local/bin/mysailingio
@@ -1313,8 +1328,120 @@ do_uninstall() {
   green "Uninstalled (backups kept in ${BACKUP_DIR})."
 }
 
+
+collect_kpi_sample() {
+  local cpu_load free_mem_mb free_disk_mb app_json users events bots
+  cpu_load=$(awk '{print $1}' /proc/loadavg 2>/dev/null || echo "0")
+  free_mem_mb=$(awk '/MemAvailable:/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || free -m | awk '/Mem:/ {print $7}')
+  free_disk_mb=$(df -Pm "$APP_DIR" 2>/dev/null | awk 'NR==2 {print $4}' || echo "0")
+  [[ -z "$free_mem_mb" ]] && free_mem_mb=0
+  [[ -z "$free_disk_mb" ]] && free_disk_mb=0
+
+  app_json=$(cd "$COMPOSE_DIR" && docker compose exec -T api node -e 'const p=process.env.PORT||8080;fetch("http://127.0.0.1:"+p+"/api/internal/kpi").then(r=>r.text()).then(t=>process.stdout.write(t)).catch(()=>process.stdout.write("{}"))' 2>/dev/null || echo "{}")
+  users=$(printf "%s" "$app_json" | node -e 'let d="";process.stdin.on("data",c=>d+=c);process.stdin.on("end",()=>{try{console.log(JSON.parse(d).loggedInUsers||0)}catch{console.log(0)}})' 2>/dev/null || echo "0")
+  events=$(printf "%s" "$app_json" | node -e 'let d="";process.stdin.on("data",c=>d+=c);process.stdin.on("end",()=>{try{console.log(JSON.parse(d).activeEvents||0)}catch{console.log(0)}})' 2>/dev/null || echo "0")
+  bots=$(printf "%s" "$app_json" | node -e 'let d="";process.stdin.on("data",c=>d+=c);process.stdin.on("end",()=>{try{console.log(JSON.parse(d).activeBots||0)}catch{console.log(0)}})' 2>/dev/null || echo "0")
+
+  local sql="CREATE TABLE IF NOT EXISTS kpi_metrics (id BIGSERIAL PRIMARY KEY, recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), cpu_load DOUBLE PRECISION NOT NULL, free_mem_mb BIGINT NOT NULL, free_disk_mb BIGINT NOT NULL, logged_in_users INT NOT NULL, active_events INT NOT NULL, active_bots INT NOT NULL); INSERT INTO kpi_metrics (cpu_load, free_mem_mb, free_disk_mb, logged_in_users, active_events, active_bots) VALUES (${cpu_load}, ${free_mem_mb}, ${free_disk_mb}, ${users}, ${events}, ${bots});"
+  (cd "$COMPOSE_DIR" && docker compose exec -T postgres psql -U rcsail -d rcsail -v ON_ERROR_STOP=1 -c "$sql" >/dev/null 2>&1) || echo "[$(date -Is)] KPI sample insert failed" >> "$KPI_LOG_FILE"
+}
+
+run_kpi_loop() {
+  local interval_sec="$1"
+  mkdir -p "$BACKUP_DIR"
+  echo "[$(date -Is)] KPI collector started (interval=${interval_sec}s)" >> "$KPI_LOG_FILE"
+  while true; do
+    collect_kpi_sample
+    sleep "$interval_sec"
+  done
+}
+
+do_kpi() {
+  mkdir -p "$BACKUP_DIR"
+  case "$KPI_ACTION" in
+    start)
+      if ! [[ "$KPI_INTERVAL" =~ ^[1-9][0-9]*$ ]]; then
+        red "Error: --interval must be a positive integer (seconds)."
+        exit 1
+      fi
+      if [[ -f "$KPI_PID_FILE" ]] && kill -0 "$(cat "$KPI_PID_FILE")" 2>/dev/null; then
+        warn "KPI collector is already running (PID $(cat "$KPI_PID_FILE"))."
+        exit 1
+      fi
+      nohup "$0" --kpi-worker "$KPI_INTERVAL" >/dev/null 2>&1 &
+      echo $! > "$KPI_PID_FILE"
+      green "KPI collector started (PID $!, interval: ${KPI_INTERVAL}s)."
+      ;;
+    stop)
+      if [[ -f "$KPI_PID_FILE" ]]; then
+        local pid
+        pid=$(cat "$KPI_PID_FILE")
+        if kill -0 "$pid" 2>/dev/null; then
+          kill "$pid"
+          rm -f "$KPI_PID_FILE"
+          green "KPI collector stopped (PID ${pid})."
+        else
+          rm -f "$KPI_PID_FILE"
+          warn "Removed stale KPI PID file; collector was not running."
+        fi
+      else
+        warn "KPI collector is not currently running."
+      fi
+      ;;
+    *)
+      red "Usage: mysailingio --kpi <start|stop> [--interval <seconds>]"
+      exit 1
+      ;;
+  esac
+}
+
+do_get_kpi() {
+  local order_clause="" label=""
+  case "$GET_KPI_MODE" in
+    csv)
+      local out_file="${KPI_FILE:-mysailingio-kpi-$(date +%Y%m%d-%H%M%S).csv}"
+      local sql="SELECT to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS timestamp, cpu_load, free_mem_mb, free_disk_mb, logged_in_users, active_events, active_bots FROM kpi_metrics ORDER BY recorded_at ASC;"
+      (cd "$COMPOSE_DIR" && docker compose exec -T postgres psql -U rcsail -d rcsail --csv -c "$sql") > "$out_file"
+      green "Exported KPI CSV to ${out_file}"
+      return 0
+      ;;
+    highCPU)    order_clause="cpu_load DESC, recorded_at DESC"; label="Highest CPU Load" ;;
+    lowMEM)     order_clause="free_mem_mb ASC, recorded_at DESC"; label="Lowest Free Memory" ;;
+    max-users)  order_clause="logged_in_users DESC, recorded_at DESC"; label="Max Logged-In Users" ;;
+    max-events) order_clause="active_events DESC, recorded_at DESC"; label="Max Active Events" ;;
+    max-bots)   order_clause="active_bots DESC, recorded_at DESC"; label="Max Active Bots" ;;
+    *)
+      red "Usage: mysailingio --get-kpi <csv|highCPU|lowMEM|max-users|max-events|max-bots> [--file <filename>]"
+      exit 1
+      ;;
+  esac
+
+  local row sql sep
+  sep=$(printf '\t')
+  sql="SELECT to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), cpu_load, free_mem_mb, free_disk_mb, logged_in_users, active_events, active_bots FROM kpi_metrics ORDER BY ${order_clause} LIMIT 1;"
+  row=$(cd "$COMPOSE_DIR" && docker compose exec -T postgres psql -U rcsail -d rcsail -t -A -F "$sep" -c "$sql")
+
+  if [[ -z "$row" ]]; then
+    warn "No KPI samples recorded yet."
+    return 0
+  fi
+
+  local ts cpu mem disk users events bots
+  IFS="$sep" read -r ts cpu mem disk users events bots <<< "$row"
+  echo "${label}: timestamp=${ts} | cpu_load=${cpu} | free_mem_mb=${mem} | free_disk_mb=${disk} | logged_in_users=${users} | active_events=${events} | active_bots=${bots}"
+  if [[ -n "$KPI_FILE" ]]; then
+    printf "timestamp,cpu_load,free_mem_mb,free_disk_mb,logged_in_users,active_events,active_bots\n%s,%s,%s,%s,%s,%s,%s\n"       "$ts" "$cpu" "$mem" "$disk" "$users" "$events" "$bots" > "$KPI_FILE"
+    green "Saved matching KPI row to ${KPI_FILE}"
+  fi
+}
+
 if [[ "${1:-}" == "--supervise-worker" ]]; then
   run_supervise_loop "$2" "$3" "$4"
+  exit 0
+fi
+
+if [[ "${1:-}" == "--kpi-worker" ]]; then
+  run_kpi_loop "$2"
   exit 0
 fi
 if [[ "${1:-}" == "--internal-sync" ]]; then
@@ -1371,6 +1498,8 @@ fi
 case "$ACTION" in
   test)         do_test ;;
   supervise)    do_supervise ;;
+  kpi)          do_kpi ;;
+  get_kpi)      do_get_kpi ;;
   start)        do_start ;;
   stop)         do_stop ;;
   restart)      do_restart ;;

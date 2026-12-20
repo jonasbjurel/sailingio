@@ -1748,6 +1748,24 @@ async function cleanup() {
       assert(fileChecks.adminDocStatus === 404 && !fileChecks.leakedSecret,
         `Expected /doc/server-admin.md -> 404 and zero .env secret exposure, got: ${JSON.stringify(fileChecks)}`);
     });
+
+    await runTest("32. Internal KPI Endpoint Isolation & Live Metrics", async () => {
+      const extStatus = await alpha.page.evaluate(async () => {
+        const res = await fetch('/api/internal/kpi');
+        return res.status;
+      });
+      assert(extStatus === 403, `Expected 403 on public /api/internal/kpi, got ${extStatus}`);
+
+      const intRes = await fetch('http://127.0.0.1:' + (process.env.PORT || 8080) + '/api/internal/kpi');
+      assert(intRes.status === 200, `Expected 200 on internal /api/internal/kpi, got ${intRes.status}`);
+      const kpi = await intRes.json();
+      assert(
+        typeof kpi.loggedInUsers === 'number' &&
+        typeof kpi.activeEvents === 'number' &&
+        typeof kpi.activeBots === 'number',
+        `Invalid KPI payload: ${JSON.stringify(kpi)}`
+      );
+    });
   } finally {
     await browser.close();
     await cleanup();
