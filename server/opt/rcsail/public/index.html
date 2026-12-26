@@ -5770,7 +5770,14 @@ const FleetHub = (() => {
     if (cfg.token) headers['Authorization'] = 'Bearer ' + cfg.token;
     const res = await fetch(base + path, Object.assign({}, opts, { headers }));
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+    if (!res.ok) {
+      const isCredCheck = path.startsWith('/api/auth/login') || path.startsWith('/api/auth/change-password');
+      if (res.status === 401 && cfg.token && !isCredCheck) {
+        logout();
+        setMsg('Session expired or revoked. Please sign in again.');
+      }
+      throw new Error(data.error || ('HTTP ' + res.status));
+    }
     return data;
   }
 
