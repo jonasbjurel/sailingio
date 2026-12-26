@@ -583,7 +583,7 @@ async function cleanup() {
         if (!tr.ok) return { ok: false, step: 'token', status: tr.status, error: tData.error };
 
         // Validate LiveKit API key & Caddy handle_path /rtc* routing via /rtc/validate
-        const httpBase = String(tData.url || '').replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:');
+        const httpBase = String(tData.url || '').replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:').replace(/\/rtc\/?$/i, '');
         const vr = await fetch(`${httpBase}/rtc/validate?access_token=${encodeURIComponent(tData.token)}`);
         const vTxt = await vr.text();
         return { ok: vr.ok, step: 'validate', status: vr.status, audioMode: tData.audioMode, body: vTxt };
