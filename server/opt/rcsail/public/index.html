@@ -8528,11 +8528,13 @@ async function openUiHelpModal() {
   const syncBugBtn = () => { const btn = document.getElementById('hdrBugBtn'); if (btn) btn.style.display = isUserSignedIn() ? 'inline-block' : 'none'; }; syncBugBtn(); setInterval(syncBugBtn, 500);
 
   window.openBugReportModal = function () {
+    window._bugPressedAt = new Date().toISOString();
+    window._bugTelemSnap = telemRing.slice(-30);
     const m = document.getElementById('bugReportModal');
     if (!m) return;
     document.getElementById('bugReportStatus').innerText = '';
     document.getElementById('bugAutoMeta').innerText =
-      'Auto-attached: Username/Email, UTC Date, Browser (' +
+      'Auto-attached: Pressed ' + window._bugPressedAt + ', Browser (' +
       getBrowserSummary() +
       '), ' +
       getWsSummary() +
@@ -8585,7 +8587,9 @@ async function openUiHelpModal() {
           stepsToReproduce,
           browserInfo: getBrowserSummary(),
           wsStatus: getWsSummary(),
-          telemetry: telemRing.slice(-30),
+          buttonPressedAt: window._bugPressedAt || new Date().toISOString(),
+          telemetryAttachedAt: new Date().toISOString(),
+          telemetry: (window._bugTelemSnap || telemRing).slice(-30),
         }),
       });
       const data = await res.json().catch(() => ({}));

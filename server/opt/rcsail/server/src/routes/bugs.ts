@@ -43,10 +43,14 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
     const submitterUsername = rows[0]?.username || rows[0]?.alias || submitterEmail;
 
     const reportDate = new Date().toISOString();
+    const buttonPressedAt = String(req.body?.buttonPressedAt || reportDate).slice(0, 40);
+    const telemetryAttachedAt = String(req.body?.telemetryAttachedAt || reportDate).slice(0, 40);
     const browserInfo = String(req.body?.browserInfo || detectBrowser(String(req.headers['user-agent'] || ''))).slice(0, 160);
     const wsStatus = String(req.body?.wsStatus || 'Unknown').slice(0, 80);
 
-    const rawTelemetry = Array.isArray(req.body?.telemetry) ? req.body.telemetry.slice(-60) : [];
+    const rawTelemetry = Array.isArray(req.body?.telemetry) ? req.body.telemetry.slice(-30) : [];
+    const windowStart = rawTelemetry[0]?.ts || 'none';
+    const windowEnd = rawTelemetry[rawTelemetry.length - 1]?.ts || 'none';
     const telemetryJson = JSON.stringify(rawTelemetry, null, 2).slice(0, 28000);
 
     const issueBody = [
@@ -63,6 +67,9 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
       `- **WebSocket Status:** ${wsStatus}`,
       '',
       '### Last 30s Telemetry Data',
+      `- **Debug Button Pressed (UTC):** ${buttonPressedAt}`,
+      `- **Telemetry Attached (UTC):** ${telemetryAttachedAt}`,
+      `- **Telemetry Window (UTC):** ${windowStart} .. ${windowEnd}`,
       '```json',
       telemetryJson,
       '```',
