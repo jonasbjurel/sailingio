@@ -504,6 +504,7 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
 <div class="header-right">
 <span class="status-pill" id="wpBadge">WP 1</span>
 <span class="status-pill online" id="connStatus">Online</span>
+<button type="button" class="mini-btn" id="hdrBugBtn" style="padding:4px 9px;font-size:11px;display:none;" onclick="openBugReportModal()">Report Bug</button>
 <button type="button" class="mini-btn" id="hdrHelpBtn" style="padding:4px 9px;font-size:11px;" onclick="openUiHelpModal()">? Help</button>
 </div>
 </header>
@@ -8461,6 +8462,146 @@ async function openUiHelpModal() {
   }
   body.scrollTop = 0;
 }
+</script>
+
+<div id="bugReportModal" style="display:none;position:fixed;inset:0;background:rgba(2,6,23,.72);z-index:9999;align-items:center;justify-content:center;padding:16px;">
+  <div style="background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:10px;max-width:520px;width:100%;padding:16px;box-sizing:border-box;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <strong>Report a Bug to GitHub</strong>
+      <button type="button" class="mini-btn" onclick="closeBugReportModal()">Close</button>
+    </div>
+    <label style="display:block;font-size:12px;margin-bottom:4px;">Bug Title</label>
+    <input id="bugTitleInput" type="text" maxlength="140" style="width:100%;box-sizing:border-box;margin-bottom:10px;padding:7px;" placeholder="Short summary of the issue" />
+    <label style="display:block;font-size:12px;margin-bottom:4px;">Description</label>
+    <textarea id="bugDescInput" rows="3" maxlength="4000" style="width:100%;box-sizing:border-box;margin-bottom:10px;padding:7px;" placeholder="What happened vs. what you expected"></textarea>
+    <label style="display:block;font-size:12px;margin-bottom:4px;">How to Reproduce</label>
+    <textarea id="bugStepsInput" rows="3" maxlength="4000" style="width:100%;box-sizing:border-box;margin-bottom:10px;padding:7px;" placeholder="1. Go to ...&#10;2. Click ..."></textarea>
+    <div id="bugAutoMeta" style="font-size:11px;color:#94a3b8;margin-bottom:10px;"></div>
+    <div id="bugReportStatus" style="font-size:12px;margin-bottom:8px;"></div>
+    <button type="button" class="mini-btn" id="bugSubmitBtn" onclick="submitBugReport()">Submit Bug Report</button>
+  </div>
+</div>
+<script>
+(function () {
+  const telemRing = [];
+  setInterval(() => {
+    const now = Date.now();
+    const txt = (id) => (document.getElementById(id)?.innerText || '').trim();
+    telemRing.push({
+      ts: new Date(now).toISOString(),
+      conn: txt('connStatus'),
+      wp: txt('wpBadge'),
+      page: txt('pageTitle'),
+      bodySample: (document.getElementById('view-dashboard')?.innerText || '').replace(/\s+/g, ' ').slice(0, 220),
+    });
+    while (telemRing.length > 0 && now - Date.parse(telemRing[0].ts) > 30000) {
+      telemRing.shift();
+    }
+  }, 1000);
+
+  function getBrowserSummary() {
+    const ua = navigator.userAgent || '';
+    const m =
+      ua.match(/(Edg|OPR|Firefox|Chrome|CriOS|FxiOS)\/([0-9.]+)/) ||
+      ua.match(/Version\/([0-9.]+).*Safari/);
+    if (!m) return ua.slice(0, 120) || 'Unknown';
+    return m[2] ? m[1] + ' ' + m[2] : 'Safari ' + m[1];
+  }
+
+  function getWsSummary() {
+    const el = document.getElementById('fh-ws-status');
+    if (el && el.innerText.trim()) return el.innerText.trim();
+    const m = (document.body.innerText || '').match(/WS:\s*[^\n|]+/);
+    return m ? m[0].trim() : 'WS: Unknown';
+  }
+
+  function isUserSignedIn() {
+    try {
+      const raw = localStorage.getItem('rcsail_cfg') || localStorage.getItem('fh_cfg') || '';
+      if (raw && raw.includes('"token"') && !raw.includes('"token":""') && !raw.includes('"token":null')) return true;
+    } catch (_) {}
+    return (document.body.innerText || '').includes('Skipper: ACTIVE');
+  }
+
+  setInterval(() => {
+    const btn = document.getElementById('hdrBugBtn');
+    if (btn) btn.style.display = isUserSignedIn() ? 'inline-block' : 'none';
+  }, 1000);
+
+  window.openBugReportModal = function () {
+    const m = document.getElementById('bugReportModal');
+    if (!m) return;
+    document.getElementById('bugReportStatus').innerText = '';
+    document.getElementById('bugAutoMeta').innerText =
+      'Auto-attached: Username/Email, UTC Date, Browser (' +
+      getBrowserSummary() +
+      '), ' +
+      getWsSummary() +
+      ', and ' +
+      telemRing.length +
+      's of telemetry.';
+    m.style.display = 'flex';
+  };
+
+  window.closeBugReportModal = function () {
+    const m = document.getElementById('bugReportModal');
+    if (m) m.style.display = 'none';
+  };
+
+  window.submitBugReport = async function () {
+    const status = document.getElementById('bugReportStatus');
+    const title = (document.getElementById('bugTitleInput').value || '').trim();
+    const description = (document.getElementById('bugDescInput').value || '').trim();
+    const stepsToReproduce = (document.getElementById('bugStepsInput').value || '').trim();
+    if (!title || !description || !stepsToReproduce) {
+      status.innerText = 'Please fill in title, description, and steps to reproduce.';
+      return;
+    }
+    let token = '';
+    for (let i = 0; i < localStorage.length; i++) {
+      const val = localStorage.getItem(localStorage.key(i)) || '';
+      try {
+        const parsed = JSON.parse(val);
+        if (parsed && typeof parsed.token === 'string' && parsed.token.length > 20) {
+          token = parsed.token;
+          break;
+        }
+      } catch (_) {}
+    }
+    if (!token) {
+      status.innerText = 'You must be signed in to submit a bug report.';
+      return;
+    }
+    status.innerText = 'Submitting bug report...';
+    try {
+      const res = await fetch('/api/bugs', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + token,
+        },
+        body: JSON.stringify({
+          title,
+          description,
+          stepsToReproduce,
+          browserInfo: getBrowserSummary(),
+          wsStatus: getWsSummary(),
+          telemetry: telemRing.slice(-30),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+      status.innerText = data.number
+        ? 'Bug report #' + data.number + ' filed. Confirmation email sent.'
+        : 'Bug report filed. Confirmation email sent.';
+      document.getElementById('bugTitleInput').value = '';
+      document.getElementById('bugDescInput').value = '';
+      document.getElementById('bugStepsInput').value = '';
+    } catch (e) {
+      status.innerText = 'Error: ' + e.message;
+    }
+  };
+})();
 </script>
 </body>
 </html>

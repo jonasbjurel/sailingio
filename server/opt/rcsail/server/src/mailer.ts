@@ -230,3 +230,79 @@ export async function sendEventUpdatedEmail(toEmail: string, alias: string, edit
   const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;"><h2>Event Updated: ${escHtml(evName)}</h2><p>Ahoy <strong>${escHtml(alias)}</strong>, <strong>${escHtml(editorAlias)}</strong> updated <strong>${escHtml(evName)}</strong>.</p>${diffHtml}${d}<p><strong>Start Time:</strong> ${dt}<br/><strong>Venue / Mode:</strong> ${escHtml(locationText)}</p><p><a href="${url}">Open Fleet Hub</a> to view the updated event.</p></div>`;
   await postMail(`Event Updated: ${evName}`, toEmail, html, `[DEV MAIL] Event Updated to <${toEmail}> for "${evName}" by ${editorAlias}${diffText}`);
 }
+
+export async function sendBugReportEmails(opts: {
+  submitterEmail: string;
+  submitterUsername: string;
+  adminEmail: string;
+  issueNumber: number | null;
+  issueUrl: string | null;
+  title: string;
+  description: string;
+  stepsToReproduce: string;
+  reportDate: string;
+  browserInfo: string;
+  wsStatus: string;
+}): Promise<void> {
+  const esc = (v: unknown) =>
+    String(v ?? "").replace(/[&<>"']/g, (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] || c)
+    );
+  const issueRef = opts.issueNumber ? `#${opts.issueNumber}` : "(pending / local)";
+  const linkHtml = opts.issueUrl
+    ? `<p><a href="${esc(opts.issueUrl)}" style="color:#0284c7;">View GitHub Issue ${esc(issueRef)}</a></p>`
+    : "";
+  const bodyHtml = (heading: string) => `
+    <div style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto;border:1px solid #cbd5e1;border-radius:10px;overflow:hidden;">
+      <img src="cid:endeavour-banner" alt="MySailingio" style="width:100%;height:auto;display:block;" />
+      <div style="padding:18px;color:#0f172a;">
+        <h2 style="margin:0 0 10px;">${esc(heading)}</h2>
+        <p><strong>Issue:</strong> ${esc(issueRef)} — ${esc(opts.title)}</p>
+        <p><strong>Submitted by:</strong> ${esc(opts.submitterUsername)} (${esc(opts.submitterEmail)})</p>
+        <p><strong>Date (UTC):</strong> ${esc(opts.reportDate)}</p>
+        <p><strong>Browser:</strong> ${esc(opts.browserInfo)}</p>
+        <p><strong>WebSocket Status:</strong> ${esc(opts.wsStatus)}</p>
+        <p><strong>Description:</strong><br/>${esc(opts.description).replace(/\n/g, "<br/>")}</p>
+        <p><strong>How to reproduce:</strong><br/>${esc(opts.stepsToReproduce).replace(/\n/g, "<br/>")}</p>
+        ${linkHtml}
+      </div>
+    </div>`;
+
+  const mailFnMatch = src.match(/async function (sendMail|deliverEmail|sendHtmlMail)s*(/);
+  const logLine = `[DEV MAIL] Bug Report ${issueRef} from ${opts.submitterUsername} <${opts.submitterEmail}> | Admin <${opts.adminEmail}> | Title: ${opts.title}\n`;
+  if (opts.submitterEmail.endsWith("@test.local") || !process.env.SMTP_HOST) {
+    fs.appendFileSync("/tmp/test-mails.log", logLine);
+    return;
+  }
+  const nodemailer = await import("nodemailer");
+  const transporter = nodemailer.default.createTransport({
+    host: process.env.SMTP_HOST,
+    port: Number(process.env.SMTP_PORT || 587),
+    secure: Number(process.env.SMTP_PORT || 587) === 465,
+    auth: process.env.SMTP_USER
+      ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS || "" }
+      : undefined,
+  });
+  const from = process.env.SMTP_FROM || process.env.SMTP_USER || "noreply@sailingrace.io";
+  const attachments = fs.existsSync("/app/public/endeavour-lobby.jpg")
+    ? [{ filename: "endeavour-lobby.jpg", path: "/app/public/endeavour-lobby.jpg", cid: "endeavour-banner" }]
+    : [];
+
+  await transporter.sendMail({
+    from,
+    to: opts.submitterEmail,
+    subject: `MySailingio Bug Report Received ${issueRef}: ${opts.title}`,
+    html: bodyHtml("Bug Report Confirmation"),
+    attachments,
+  });
+
+  if (opts.adminEmail) {
+    await transporter.sendMail({
+      from,
+      to: opts.adminEmail,
+      subject: `[New Bug Report ${issueRef}] ${opts.title}`,
+      html: bodyHtml("New Bug Report Submitted"),
+      attachments,
+    });
+  }
+}

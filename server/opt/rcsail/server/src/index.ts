@@ -6,6 +6,7 @@ import authRoutes from './routes/auth.js';
 import groupRoutes, { processEventReminders } from './routes/groups.js';
 import eventRoutes from './routes/events.js';
 import voiceRoutes from './routes/voice.js';
+import bugRoutes from './routes/bugs.js';
 import { attachFleetWebSocketHub, getLiveKpiCounts } from './wsHub.js';
 import { query, ensureKpiSchema } from './db.js';
 import { validateStartupConfig } from './config.js';
@@ -33,6 +34,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/groups', groupRoutes);
 app.use('/api/groups', eventRoutes);
 app.use('/api/groups', voiceRoutes);
+app.use('/api/bugs', bugRoutes);
 
 const server = http.createServer(app);
 ensureKpiSchema().catch((e) => console.error("KPI schema init error:", e));
