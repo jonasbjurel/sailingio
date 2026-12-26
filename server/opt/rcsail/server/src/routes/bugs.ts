@@ -75,8 +75,8 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
       '```',
     ].join('\n');
 
-    const repo = (process.env.GITHUB_BUG_REPO || 'jonasbjurel/sailingio').trim();
-    const ghToken = (process.env.GITHUB_BUG_TOKEN || '').trim();
+    const repo = (process.env.GITHUB_BUG_REPO || 'jonasbjurel/sailingio').replace(/\s+/g, '');
+    const ghToken = (process.env.GITHUB_BUG_TOKEN || '').replace(/\s+/g, '');
     let issueNumber: number | null = null;
     let issueUrl: string | null = null;
 
@@ -133,7 +133,8 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
 
     res.status(201).json({ ok: true, dryRun: isTestLocal, number: issueNumber, url: issueUrl, issueBody: isTestLocal ? issueBody : undefined });
   } catch (err: any) {
-    res.status(500).json({ error: err?.message || 'Failed to submit bug report' });
+    const detail = err?.cause?.code || err?.cause?.message || '';
+    res.status(500).json({ error: [err?.message || 'Failed to submit bug report', detail].filter(Boolean).join(': ') });
   }
 });
 
