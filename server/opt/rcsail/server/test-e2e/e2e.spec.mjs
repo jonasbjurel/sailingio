@@ -1770,6 +1770,63 @@ async function cleanup() {
         `Invalid KPI payload: ${JSON.stringify(kpi)}`
       );
     });
+
+    await test("33. Bug Report Dry-Run (Auth Gate, Payload & @test.local Mail Sink)", async () => {
+      const unauthStatus = await alpha.page.evaluate(async () => {
+        const r = await fetch('/api/bugs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: 'x', description: 'y', stepsToReproduce: 'z' })
+        });
+        return r.status;
+      });
+      assert(unauthStatus === 401, `Expected 401 for unauthenticated /api/bugs, got ${unauthStatus}`);
+
+      const badStatus = await alpha.page.evaluate(async (tok) => {
+        const r = await fetch('/api/bugs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+          body: JSON.stringify({ title: 'Only title' })
+        });
+        return r.status;
+      }, alpha.token);
+      assert(badStatus === 400, `Expected 400 for incomplete bug report, got ${badStatus}`);
+
+      const bugTitle = `E2E_DryRunBug_${RUN_ID}`;
+      const resData = await alpha.page.evaluate(async ({ tok, title }) => {
+        const r = await fetch('/api/bugs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+          body: JSON.stringify({
+            title,
+            description: 'Simulated wind arrow jitter during tack',
+            stepsToReproduce: '1. Open Dashboard\n2. Enter AUTO mode',
+            browserInfo: 'Chromium E2E',
+            wsStatus: 'WS: Connected',
+            telemetry: [{ ts: new Date().toISOString(), conn: 'Online', wp: 'WP 1' }]
+          })
+        });
+        return { status: r.status, body: await r.json() };
+      }, { tok: alpha.token, title: bugTitle });
+
+      assert(resData.status === 201 && resData.body.dryRun === true && resData.body.number === null,
+        `Expected 201 dryRun response without GitHub issue creation, got ${JSON.stringify(resData)}`);
+      const md = resData.body.issueBody || '';
+      assert(
+        md.includes(alpha.email) &&
+        md.includes('Chromium E2E') &&
+        md.includes('WS: Connected') &&
+        md.includes('Last 30s Telemetry Data'),
+        `Missing expected auto-generated sections in bug issueBody: ${md}`
+      );
+
+      const { execSync } = await import('node:child_process');
+      const tailLog = execSync(
+        'docker compose exec -T api sh -c "tail -n 100 /tmp/test-mails.log 2>/dev/null || true"',
+        { cwd: process.cwd().replace(/\/test-e2e$/, ''), encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }
+      );
+      assert(tailLog.includes(`Title: ${bugTitle}`), 'Expected @test.local bug report entry in /tmp/test-mails.log');
+    });
   } finally {
     await browser.close();
     await cleanup();

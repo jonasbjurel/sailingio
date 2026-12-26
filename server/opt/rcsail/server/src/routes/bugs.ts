@@ -73,7 +73,8 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
     let issueNumber: number | null = null;
     let issueUrl: string | null = null;
 
-    if (ghToken) {
+    const isTestLocal = submitterEmail.toLowerCase().endsWith('@test.local');
+    if (ghToken && !isTestLocal) {
       const ghRes = await fetch(`https://github.com{repo}/issues`, {
         method: 'POST',
         headers: {
@@ -122,7 +123,7 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
       wsStatus,
     });
 
-    res.status(201).json({ ok: true, number: issueNumber, url: issueUrl });
+    res.status(201).json({ ok: true, dryRun: isTestLocal, number: issueNumber, url: issueUrl, issueBody: isTestLocal ? issueBody : undefined });
   } catch (err: any) {
     res.status(500).json({ error: err?.message || 'Failed to submit bug report' });
   }
