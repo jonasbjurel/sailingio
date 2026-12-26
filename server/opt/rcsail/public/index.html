@@ -483,6 +483,50 @@ body.garmin-mode nav.tabbar { background: rgba(11,17,24,0.96); border-top: 1px s
 }
 
 </style>
+<script>
+(function () {
+  const MAX_MS = 30000;
+  const ring = (window._bugWsRing = []);
+  function pushRec(dir, raw) {
+    const now = Date.now();
+    let payload = raw;
+    if (typeof raw === 'string') {
+      try { payload = JSON.parse(raw); } catch (_) { payload = raw.slice(0, 400); }
+    } else {
+      return;
+    }
+    ring.push({ ts: new Date(now).toISOString(), ms: now, dir, data: payload });
+    while (ring.length && now - ring[0].ms > MAX_MS) ring.shift();
+    if (ring.length > 400) ring.splice(0, ring.length - 400);
+  }
+  function classifyIn(raw) {
+    if (typeof raw !== 'string') return 'rx_server';
+    if (/wind|drift|current|gust|env/i.test(raw) && !/"boatId"|"fromUserId"/i.test(raw)) {
+      return 'rx_server';
+    }
+    if (/"boatId"|"fromUserId"|"peers"|"telemetry"/i.test(raw)) return 'rx_peer';
+    return 'rx_server';
+  }
+  const OrigWS = window.WebSocket;
+  if (!OrigWS || OrigWS._bugWrapped) return;
+  function WrappedWS(url, protocols) {
+    const ws = protocols !== undefined ? new OrigWS(url, protocols) : new OrigWS(url);
+    const origSend = ws.send.bind(ws);
+    ws.send = function (data) {
+      try { pushRec('tx_own', data); } catch (_) {}
+      return origSend(data);
+    };
+    ws.addEventListener('message', function (ev) {
+      try { pushRec(classifyIn(ev.data), ev.data); } catch (_) {}
+    });
+    return ws;
+  }
+  WrappedWS.prototype = OrigWS.prototype;
+  Object.setPrototypeOf(WrappedWS, OrigWS);
+  WrappedWS._bugWrapped = true;
+  window.WebSocket = WrappedWS;
+})();
+</script>
 </head>
 <body class="garmin-mode">
 <div class="demo-bar">
@@ -8528,8 +8572,21 @@ async function openUiHelpModal() {
   const syncBugBtn = () => { const btn = document.getElementById('hdrBugBtn'); if (btn) btn.style.display = isUserSignedIn() ? 'inline-block' : 'none'; }; syncBugBtn(); setInterval(syncBugBtn, 500);
 
   window.openBugReportModal = function () {
-    window._bugPressedAt = new Date().toISOString();
-    window._bugTelemSnap = telemRing.slice(-30);
+    const pressedMs = Date.now();
+    const pressedIso = new Date(pressedMs).toISOString();
+    const cutoff = pressedMs - 30000;
+    window._bugPressedAt = pressedIso;
+    const wsSlice = (window._bugWsRing || [])
+      .filter((r) => r.ms >= cutoff && r.ms <= pressedMs)
+      .map(({ ts, dir, data }) => ({ ts, dir, data }));
+    const domSlice = telemRing
+      .filter((r) => Date.parse(r.ts) >= cutoff && Date.parse(r.ts) <= pressedMs)
+      .map((r) => ({ ts: r.ts, dir: 'tx_own_local', data: r }));
+    const combined = wsSlice.concat(domSlice).sort((a, b) => a.ts.localeCompare(b.ts));
+    while (combined.length > 1 && JSON.stringify(combined).length > 62000) {
+      combined.shift();
+    }
+    window._bugTelemSnap = combined;
     const m = document.getElementById('bugReportModal');
     if (!m) return;
     document.getElementById('bugReportStatus').innerText = '';
@@ -8589,7 +8646,7 @@ async function openUiHelpModal() {
           wsStatus: getWsSummary(),
           buttonPressedAt: window._bugPressedAt || new Date().toISOString(),
           telemetryAttachedAt: new Date().toISOString(),
-          telemetry: (window._bugTelemSnap || telemRing).slice(-30),
+          telemetry: window._bugTelemSnap || [],
         }),
       });
       const data = await res.json().catch(() => ({}));

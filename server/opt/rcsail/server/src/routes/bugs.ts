@@ -48,10 +48,13 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
     const browserInfo = String(req.body?.browserInfo || detectBrowser(String(req.headers['user-agent'] || ''))).slice(0, 160);
     const wsStatus = String(req.body?.wsStatus || 'Unknown').slice(0, 80);
 
-    const rawTelemetry = Array.isArray(req.body?.telemetry) ? req.body.telemetry.slice(-30) : [];
+    const endMs = Date.parse(buttonPressedAt) || Date.now();
+    const startMs = endMs - 30000;
+    const rawTelemetry = (Array.isArray(req.body?.telemetry) ? req.body.telemetry : [])
+      .filter((r: any) => { const t = Date.parse(r?.ts || ""); return !Number.isNaN(t) && t >= startMs && t <= endMs; });
     const windowStart = rawTelemetry[0]?.ts || 'none';
     const windowEnd = rawTelemetry[rawTelemetry.length - 1]?.ts || 'none';
-    const telemetryJson = JSON.stringify(rawTelemetry, null, 2).slice(0, 28000);
+    const telemetryJson = JSON.stringify(rawTelemetry).slice(0, 58000);
 
     const issueBody = [
       '### Description',
