@@ -268,7 +268,6 @@ export async function sendBugReportEmails(opts: {
       </div>
     </div>`;
 
-  const mailFnMatch = src.match(/async function (sendMail|deliverEmail|sendHtmlMail)s*(/);
   const logLine = `[DEV MAIL] Bug Report ${issueRef} from ${opts.submitterUsername} <${opts.submitterEmail}> | Admin <${opts.adminEmail}> | Title: ${opts.title}\n`;
   if (opts.submitterEmail.endsWith("@test.local") || !process.env.SMTP_HOST) {
     fs.appendFileSync("/tmp/test-mails.log", logLine);
