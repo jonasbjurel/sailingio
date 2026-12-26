@@ -567,6 +567,7 @@ do_test() {
   if [[ -f "${COMPOSE_DIR}/.env" ]]; then
     site_addr=$(grep -E '^SITE_ADDRESS=' "${COMPOSE_DIR}/.env" | cut -d= -f2- || echo "127.0.0.1")
   fi
+  site_addr="${site_addr#https://}"; site_addr="${site_addr#http://}"; site_addr="${site_addr%%/}"
   cyan "Running Sailingio E2E & GUI Test Bench against https://${site_addr}..."
   cd "$test_dir"
   SITE_ADDRESS="$site_addr" npm test
