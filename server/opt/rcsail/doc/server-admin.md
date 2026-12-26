@@ -169,3 +169,17 @@ Installed at `/opt/rcsail/server/mysailingio` and symlinked to `/usr/local/bin/m
 | `sudo mysailingio --send-invite --event <name\|uuid> (--mail <email> \| --user <id>)` | Invites a registered or unregistered skipper to an event using the exact same backend flow as the Fleet Hub GUI. |
 | `sudo mysailingio --send-join-request --event <name\|uuid> (--user <id> \| --mail <email>)` | Submits a pending join request on behalf of a skipper and notifies the event owner. |
 | `sudo mysailingio --event-reminder --event <name\|uuid> [--user <id> \| --mail <email>]` | Sends an immediate localized race reminder stating the exact time remaining until start (defaults to all event members if no user/mail is specified). |
+
+
+## GitHub Bug Reporting Configuration
+
+Both `mysailingio --install` and `mysailingio --reconfigure` prompt for GitHub bug reporting and persist these variables in `/opt/rcsail/.env`:
+
+- **@GHTHUB_BUG_TOKEN@**: Fine-grained GitHub personal access token scoped to the target repository with **Issues: Read and write** permission only.
+- **`GITHUB_BUG_REPO`**: Target repository in `owner/repo` format (default: `jonasbjurel/sailingio`).
+- **`GITHUB_ADMIN_EMAIL`
+*: Recipient e-mail address for new bug report notifications (defaults: `SUPERVISE_MAILTO`).
+
+Addresses ending in `@test.local` bypass the live GitHub API and SMTP, returning `dryRun: true` and logging to `/tmp/test-mails.log` inside the `api` container.
+
+> **Hostname note:** Set `SITE_ADDRESS` to a bare hostname (such as `sailingrace.io`) without `https://`.
