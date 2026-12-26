@@ -282,9 +282,13 @@ run_config_wizard() {
   green "Generated cryptographic secrets for PostgreSQL, JWT, and LiveKit."
 
   local cfg_smtp smtp_host smtp_port smtp_user smtp_pass smtp_from supervise_mailto
-  local existing_supervise_mailto=""
+  local existing_supervise_mailto="" existing_gh_bug_token="" existing_gh_bug_repo="" existing_gh_admin_email=""
+  local cfg_gh_bugs gh_bug_token gh_bug_repo gh_admin_email
   if [[ -f "${COMPOSE_DIR}/.env" ]]; then
     existing_supervise_mailto=$(grep -E '^SUPERVISE_MAILTO=' "${COMPOSE_DIR}/.env" | cut -d= -f2- || true)
+    existing_gh_bug_token=$(grep -E '^GITHUB_BUG_TOKEN=' "${COMPOSE_DIR}/.env" | cut -d= -f2- || true)
+    existing_gh_bug_repo=$(grep -E '^GITHUB_BUG_REPO=' "${COMPOSE_DIR}/.env" | cut -d= -f2- || true)
+    existing_gh_admin_email=$(grep -E '^GITHUB_ADMIN_EMAIL=' "${COMPOSE_DIR}/.env" | cut -d= -f2- || true)
   fi
   cfg_smtp=$(prompt_val "Configure SMTP for password-reset, invites & supervision alerts? (y/n)" "n")
   smtp_host="" ; smtp_port="587" ; smtp_user="" ; smtp_pass="" ; smtp_from="noreply@${site_addr}"
@@ -298,6 +302,18 @@ run_config_wizard() {
     supervise_mailto=$(prompt_val "Supervision Alert Recipient Email (--mailto default)" "${existing_supervise_mailto:-${smtp_user}}")
   else
     supervise_mailto=$(prompt_val "Supervision Alert Recipient Email (optional)" "${existing_supervise_mailto}")
+  fi
+
+  gh_bug_token="${existing_gh_bug_token}"
+  gh_bug_repo="${existing_gh_bug_repo:-jonasbjurel/sailingio}"
+  gh_admin_email="${existing_gh_admin_email:-${supervise_mailto}}"
+  cfg_gh_bugs=$(prompt_val "Configure GitHub bug reporting? (y/n)" "n")
+  if [[ "$cfg_gh_bugs" =~ ^[Yy]$ ]]; then
+    local in_tok
+    in_tok=$(prompt_secret "GitHub Bug Token (fine-grained, Issues write; blank keeps existing)" "")
+    [[ -n "$in_tok" ]] && gh_bug_token="$in_tok"
+    gh_bug_repo=$(prompt_val "GitHub Repository (owner/repo)" "$gh_bug_repo")
+    gh_admin_email=$(prompt_val "GitHub Admin Notification E-Mail" "$gh_admin_email")
   fi
 
   cat > "${COMPOSE_DIR}/.env" << ENVEOF
@@ -320,6 +336,9 @@ SMTP_USER=${smtp_user}
 SMTP_PASS=${smtp_pass}
 SMTP_FROM=${smtp_from}
 SUPERVISE_MAILTO=${supervise_mailto}
+GITHUB_BUG_TOKEN=${gh_bug_token}
+GITHUB_BUG_REPO=${gh_bug_repo}
+GITHUB_ADMIN_EMAIL=${gh_admin_email}
 ENVEOF
   chmod 600 "${COMPOSE_DIR}/.env"
 
