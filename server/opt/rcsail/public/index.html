@@ -8516,17 +8516,16 @@ async function openUiHelpModal() {
   }
 
   function isUserSignedIn() {
-    try {
-      const raw = localStorage.getItem('rcsail_cfg') || localStorage.getItem('fh_cfg') || '';
-      if (raw && raw.includes('"token"') && !raw.includes('"token":""') && !raw.includes('"token":null')) return true;
-    } catch (_) {}
-    return (document.body.innerText || '').includes('Skipper: ACTIVE');
+    for (let i = 0; i < localStorage.length; i++) {
+      try {
+        const v = JSON.parse(localStorage.getItem(localStorage.key(i)) || "");
+        if (v && typeof v.token === 'string' && v.token.length > 20) return true;
+      } catch (_) {}
+    }
+    return false;
   }
 
-  setInterval(() => {
-    const btn = document.getElementById('hdrBugBtn');
-    if (btn) btn.style.display = isUserSignedIn() ? 'inline-block' : 'none';
-  }, 1000);
+  const syncBugBtn = () => { const btn = document.getElementById('hdrBugBtn'); if (btn) btn.style.display = isUserSignedIn() ? 'inline-block' : 'none'; }; syncBugBtn(); setInterval(syncBugBtn, 500);
 
   window.openBugReportModal = function () {
     const m = document.getElementById('bugReportModal');
