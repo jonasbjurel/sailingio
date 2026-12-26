@@ -210,3 +210,19 @@ flowchart LR
   API <--> PG
   API <--> BOT
 ```
+
+## Reporting a Bug
+
+When signed in to Fleet Hub, a **Report Bug** button appears next to **? Help** in the top bar.
+
+1. Click **Report Bug** to open the bug report dialog.
+2. Enter a **Bug Title**, **Description**, and **How to Reproduce**.
+3. Click **Submit Bug Report**. The server files a GitHub issue with the following details attached automatically:
+   - Your skipper username and e-mail address
+   - UTC timestamp of the report
+   - Browser type and version
+   - Current WebSocket connection status
+   - The last 30 seconds of telemetry data
+4. Both you and the repository administrator receive an e-mail notification once the report is submitted.
+
+> **Session note:** If your session expires or is revoked (for example, after changing your password on another device), the app automatically signs you out on the next request so you can log in again cleanly.
