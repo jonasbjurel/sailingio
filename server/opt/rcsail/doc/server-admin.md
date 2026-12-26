@@ -183,3 +183,11 @@ Both `mysailingio --install` and `mysailingio --reconfigure` prompt for GitHub b
 Addresses ending in `@test.local` bypass the live GitHub API and SMTP, returning `dryRun: true` and logging to `/tmp/test-mails.log` inside the `api` container.
 
 > **Hostname note:** Set `SITE_ADDRESS` to a bare hostname (such as `sailingrace.io`) without `https://`.
+
+## Verification & Routing Notes
+
+
+
+- `sudo mysailingio --test` runs 33 tests (Tests 1-31 functional/security, Test 32 internal KPI check, Test 33 `@test.local` bug-report dry-run) plus the PID-aware CLI KPI check.
+
+- Set `LIVEKIT_URL=wss://<bare-hostname>/rtc`. Because Caddy `handle_path /rtc*` strips `/rtc`, signal validation sits at `/rtc/rtc/validate`.
