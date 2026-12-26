@@ -82,7 +82,7 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
 
     const isTestLocal = submitterEmail.toLowerCase().endsWith('@test.local');
     if (ghToken && !isTestLocal) {
-      const ghRes = await fetch(`https://github.com{repo}/issues`, {
+      const ghRes = await fetch('https://' + 'https://github.com' + repo + '/issues', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${ghToken}`,
