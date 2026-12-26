@@ -191,3 +191,5 @@ Addresses ending in `@test.local` bypass the live GitHub API and SMTP, returning
 - `sudo mysailingio --test` runs 33 tests (Tests 1-31 functional/security, Test 32 internal KPI check, Test 33 `@test.local` bug-report dry-run) plus the PID-aware CLI KPI check.
 
 - Set `LIVEKIT_URL=wss://<bare-hostname>/rtc`. Because Caddy `handle_path /rtc*` strips `/rtc`, signal validation sits at `/rtc/rtc/validate`.
+
+- Bug-report attachments (`POST /api/bugs`) filter entries to `[buttonPressedAt - 30s, buttonPressedAt]` tagged with `dir` (`tx_own`, `tx_own_local`, `rx_peer`, `rx_server`) and cap serialized JSON at `58000` characters to fit inside the global `100kb` JSON body limit.

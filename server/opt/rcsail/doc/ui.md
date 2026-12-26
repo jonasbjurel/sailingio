@@ -226,3 +226,5 @@ When signed in to Fleet Hub, a **Report Bug** button appears next to **? Help** 
 4. Both you and the repository administrator receive an e-mail notification once the report is submitted.
 
 > **Session note:** If your session expires or is revoked (for example, after changing your password on another device), the app automatically signs you out on the next request so you can log in again cleanly.
+
+> **Telemetry attachment scope:** Clicking **Report Bug** freezes the preceding 30 seconds (UTC `windowStart .. windowEnd`) of own telemetry (`tx_own`, including private/unshared fields, plus 1 Hz `tx_own_local` state), peer boat telemetry (`rx_peer`), and server environment frames such as wind, gusts, and sea current (`rx_server`).
